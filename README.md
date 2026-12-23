@@ -1,0 +1,66 @@
+# TV Racing
+
+Android TV / Google TV için, oyun kumandasıyla oynanan 3D araba yarışı. Tek kişi yapay zekâya karşı ya da iki kişi aynı televizyonda bölünmüş ekranda oynar. İnternet gerekmez, reklam ve satın alma yoktur.
+
+Oyun, [SuperTuxKart 1.5](https://github.com/supertuxkart/stk-code/tree/1.5) üzerine kuruludur. Bu depo, TV'ye özel değişiklikleri ve derleme betiğini içerir.
+
+## Televizyona kurma
+
+1. [Releases](../../releases) sayfasından `TV-Racing-*.apk` dosyasını indir.
+2. APK'yı televizyona aktar:
+   - **USB bellekle:** Dosyayı belleğe kopyala, televizyonda bir dosya yöneticisiyle aç. TV sorarsa "bilinmeyen kaynaklardan yükleme" iznini ver.
+   - **Bilgisayardan:** TV'de geliştirici seçeneklerinden ağ üzerinden hata ayıklamayı aç, sonra `adb connect TV_IP_ADRESI` ve `adb install -r TV-Racing-1.0.0.apk` çalıştır.
+3. Kumandaları TV'nin Bluetooth ayarlarından eşleştir ya da USB ile tak.
+4. TV ana ekranından **TV Racing**'i aç. İlk açılışta oyun verileri bir kez hazırlanır.
+
+## Oynama
+
+- **Tek Oyunculu:** Arabayı, yarış türünü ve pisti seç.
+- **Bölmeli Ekran Çok Oyunculu:** Her oyuncu kendi kumandasında **A** tuşuna basarak katılır, sonra arabasını seçer. Menüleri ilk katılan oyuncu yönetir.
+
+| Tuş (Xbox / PlayStation) | Yarışta | Menüde |
+| --- | --- | --- |
+| Sol çubuk veya yön tuşları | Direksiyon | Gezinme |
+| A / ✕ | Gaz | Seç, oyuna katıl |
+| B / ○ | Fren, geri | Geri |
+| X / □ | Eşyayı kullan | |
+| Y / △ | Arkaya bak | |
+| LB / L1 | Nitro | |
+| RB / R1 | Kayma (drift) | |
+| Back / Share | Aracı kurtar | |
+| Start / Options | Duraklat | |
+
+Tuşlar **Seçenekler > Kontroller** bölümünden değiştirilebilir. İki oyuncuda ekran üst/alt olarak bölünür; yan yana bölme **Seçenekler > Ekran** bölümünden seçilebilir. Oyun yavaşsa grafik düzeyini **Seçenekler > Grafik** bölümünden düşür.
+
+## SuperTuxKart'tan farkları
+
+- Kumandalar için çocuklara uygun hazır tuş düzeni; yön tuşları da çalışır.
+- Bazı düğmelerini Android'in bildirmediği kumandalarda da hazır tuş ataması yapılır.
+- Ana menüde yalnızca TV'de gerekli seçenekler vardır.
+- İlk açılışta internet izni, öğretici ve dokunmatik ayar soruları çıkmaz; internet kapalı başlar.
+- Yarış başladıktan sonraki ilk gaz basışının algılanmaması düzeltildi.
+- 4 GB'tan az bellekli TV'lerde gelişmiş ışıklandırma kapalı başlar.
+- Ayrı uygulama kimliği (`org.tvracing.stk`), adı ve TV afişi vardır.
+
+## Kaynaktan derleme
+
+Linux veya WSL2 (Ubuntu 22.04) gerekir. Kaynağı Linux dosya sisteminde tut.
+
+```bash
+sudo apt install git python3 openjdk-17-jdk-headless make cmake gettext imagemagick \
+    unzip nasm pkg-config build-essential autoconf automake libtool curl vorbis-tools
+# Android SDK: platforms;android-35  build-tools;35.0.0  ndk;28.1.13356709
+keytool -genkeypair -keystore release.jks -alias tvracing -keyalg RSA -keysize 3072 -validity 10950
+
+export ANDROID_SDK=$HOME/Android/Sdk
+export STK_KEYSTORE=$PWD/release.jks STK_STOREPASS=PAROLAN
+bash build.sh        # sonuç: dist/TV-Racing-1.0.0.apk
+```
+
+WSL'de Windows yollarının `PATH` içinde olması CMake'i çok yavaşlatır; betik bu yüzden kendi `PATH` değerini kullanır.
+
+Güncellemelerin eski sürümün üzerine kurulabilmesi için APK hep aynı anahtarla imzalanmalıdır. Anahtarı ve parolasını yedekle, depoya ekleme.
+
+## Lisans
+
+SuperTuxKart kodu GPLv3 lisanslıdır; bu depodaki yama ve betikler de GPLv3 altındadır. Oyun varlıkları kendi serbest lisanslarını korur (bkz. SuperTuxKart `COPYING` ve varlık klasörlerindeki lisans dosyaları). APK'nın karşılık gelen kaynağı: `build.sh` içinde sabitlenen SuperTuxKart commit'i, bağımlılık ve varlık arşivleri ile `patches/` klasörü. TV Racing, SuperTuxKart ekibinin resmî bir sürümü değildir.

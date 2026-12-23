@@ -1,0 +1,473 @@
+diff --git a/android/Android.mk b/android/Android.mk
+index 7ebb673..7662887 100644
+--- a/android/Android.mk
++++ b/android/Android.mk
+@@ -114,24 +114,6 @@ include $(PREBUILT_STATIC_LIBRARY)
+ include $(CLEAR_VARS)
+ 
+ 
+-# libadrenotools
+-ifeq ($(TARGET_ARCH_ABI), arm64-v8a)
+-LOCAL_MODULE       := libadrenotools
+-LOCAL_SRC_FILES    := deps-$(TARGET_ARCH_ABI)/libadrenotools/libadrenotools.a
+-include $(PREBUILT_STATIC_LIBRARY)
+-include $(CLEAR_VARS)
+-endif
+-
+-
+-# liblinkernsbypass
+-ifeq ($(TARGET_ARCH_ABI), arm64-v8a)
+-LOCAL_MODULE       := liblinkernsbypass
+-LOCAL_SRC_FILES    := deps-$(TARGET_ARCH_ABI)/libadrenotools/lib/linkernsbypass/liblinkernsbypass.a
+-include $(PREBUILT_STATIC_LIBRARY)
+-include $(CLEAR_VARS)
+-endif
+-
+-
+ # ifaddrs
+ LOCAL_MODULE    := ifaddrs
+ LOCAL_PATH      := .
+@@ -331,13 +313,9 @@ LOCAL_SRC_FILES    := $(wildcard ../lib/sdl2/src/*.c) \
+                       $(wildcard ../lib/sdl2/src/video/*.c) \
+                       $(wildcard ../lib/sdl2/src/video/android/*.c) \
+                       $(wildcard ../lib/sdl2/src/video/yuv2rgb/*.c)
+-LOCAL_CFLAGS       := -I../lib/sdl2/include/ -DGL_GLEXT_PROTOTYPES  \
+-                      -I../lib/libadrenotools/include
++LOCAL_CFLAGS       := -I../lib/sdl2/include/ -DGL_GLEXT_PROTOTYPES 
+ LOCAL_LDLIBS       := -ldl -lGLESv1_CM -lGLESv2 -lOpenSLES -llog -landroid
+ LOCAL_STATIC_LIBRARIES := cpufeatures
+-ifeq ($(TARGET_ARCH_ABI), arm64-v8a)
+-LOCAL_STATIC_LIBRARIES += libadrenotools liblinkernsbypass
+-endif
+ 
+ #ifeq ($(TARGET_ARCH_ABI), armeabi-v7a)
+ #LOCAL_ARM_NEON     := false
+diff --git a/android/make.sh b/android/make.sh
+index a74b25d..907e049 100755
+--- a/android/make.sh
++++ b/android/make.sh
+@@ -27,10 +27,10 @@ if [ -z "$STK_NDK_VERSION" ]; then
+     export STK_NDK_VERSION="28.1.13356709"
+ fi
+ 
+-export APP_NAME_RELEASE="SuperTuxKart"
+-export PACKAGE_NAME_RELEASE="org.supertuxkart.stk"
+-export PACKAGE_CLASS_NAME_RELEASE="org/supertuxkart/stk"
+-export APP_DIR_NAME_RELEASE="supertuxkart"
++export APP_NAME_RELEASE="TV Racing"
++export PACKAGE_NAME_RELEASE="org.tvracing.stk"
++export PACKAGE_CLASS_NAME_RELEASE="org/tvracing/stk"
++export APP_DIR_NAME_RELEASE="tvracing"
+ export APP_ICON_RELEASE="$DIRNAME/icon.png"
+ export APP_ICON_ADAPTIVE_BG_RELEASE="$DIRNAME/icon_adaptive_bg.png"
+ export APP_ICON_ADAPTIVE_FG_RELEASE="$DIRNAME/icon_adaptive_fg.png"
+@@ -376,22 +376,22 @@ echo "    <background android:drawable=\"@drawable/icon_bg\" />"       >> "$ADAP
+ echo "    <foreground android:drawable=\"@drawable/icon_fg\" />"       >> "$ADAPTIVE_ICON_FILE"
+ echo "</adaptive-icon>"                                                >> "$ADAPTIVE_ICON_FILE"
+ 
+-sed -i "s/package org.supertuxkart.*/package $PACKAGE_NAME;/g" \
++sed -i "s/package org\.[a-z]*\.stk.*/package $PACKAGE_NAME;/g" \
+        "$DIRNAME/src/main/java/STKEditText.java"
+ 
+-sed -i "s/import org.supertuxkart.*/import $PACKAGE_NAME.STKInputConnection;/g" \
++sed -i "s/import org\.[a-z]*\.stk.*/import $PACKAGE_NAME.STKInputConnection;/g" \
+        "$DIRNAME/src/main/java/STKEditText.java"
+ 
+-sed -i "s/package org.supertuxkart.*/package $PACKAGE_NAME;/g" \
++sed -i "s/package org\.[a-z]*\.stk.*/package $PACKAGE_NAME;/g" \
+        "$DIRNAME/src/main/java/STKInputConnection.java"
+ 
+-sed -i "s/import org.supertuxkart.*.STKEditText;/import $PACKAGE_NAME.STKEditText;/g" \
++sed -i "s/import org\.[a-z]*\.stk.*STKEditText;/import $PACKAGE_NAME.STKEditText;/g" \
+        "$DIRNAME/src/main/java/STKInputConnection.java"
+ 
+-sed -i "s/package org.supertuxkart.*/package $PACKAGE_NAME;/g" \
++sed -i "s/package org\.[a-z]*\.stk.*/package $PACKAGE_NAME;/g" \
+        "$DIRNAME/src/main/java/SuperTuxKartActivity.java"
+ 
+-sed -i "s/import org.supertuxkart.*/import $PACKAGE_NAME.STKEditText;/g" \
++sed -i "s/import org\.[a-z]*\.stk.*/import $PACKAGE_NAME.STKEditText;/g" \
+        "$DIRNAME/src/main/java/SuperTuxKartActivity.java"
+ 
+ cp -f "$DIRNAME/../lib/sdl2/android-project/app/src/main/java/org/libsdl/app/HIDDevice.java" \
+@@ -451,25 +451,8 @@ export ANDROID_HOME="$SDK_PATH"
+           -Pcompile_arch="$COMPILE_ARCH"                 \
+           -Pcpu_core="$CPU_CORE"                         \
+           -Ppackage_name="$PACKAGE_NAME"                 \
+-          -Pversion_name="$PROJECT_VERSION"              \
++          -Pversion_name="${APP_VERSION:-$PROJECT_VERSION}"              \
+           -Pversion_code="$PROJECT_CODE"                 \
+           $GRADLE_BUILD_TYPE
+ 
+-if [ "$GRADLE_BUILD_TYPE" = "assembleRelease" ]; then
+-./gradlew -Pcompile_sdk_version="$COMPILE_SDK_VERSION"   \
+-          -Pmin_sdk_version="$STK_MIN_ANDROID_SDK"       \
+-          -Pcompile_sdk_version="$STK_TARGET_ANDROID_SDK"\
+-          -Ptarget_sdk_version="$STK_TARGET_ANDROID_SDK" \
+-          -Pstorepass="$STK_STOREPASS"                   \
+-          -Pkeystore="$STK_KEYSTORE"                     \
+-          -Palias="$STK_ALIAS"                           \
+-          -Pndk_version="$STK_NDK_VERSION"               \
+-          -Pcompile_arch="$COMPILE_ARCH"                 \
+-          -Pcpu_core="$CPU_CORE"                         \
+-          -Ppackage_name="$PACKAGE_NAME"                 \
+-          -Pversion_name="$PROJECT_VERSION"              \
+-          -Pversion_code="$PROJECT_CODE"                 \
+-          "bundleRelease"
+-fi
+-
+ check_error
+diff --git a/android/make_deps.sh b/android/make_deps.sh
+index 92c3f7d..a64b3d4 100755
+--- a/android/make_deps.sh
++++ b/android/make_deps.sh
+@@ -165,8 +165,8 @@ build_deps()
+     # Freetype
+     if [ ! -f "$DIRNAME/deps-$ARCH_OPTION/freetype.stamp" ]; then
+         echo "Compiling $ARCH_OPTION freetype"
+-        cd "$DIRNAME/deps-$ARCH_OPTION/freetype/build"
+-        rm -rf *
++        cd "$DIRNAME/deps-$ARCH_OPTION/freetype/build" || exit 1
++        rm -rf ./*
+         cmake .. -DCMAKE_TOOLCHAIN_FILE=../../../cmake/Toolchain-android.cmake \
+                  -DHOST=$HOST -DARCH=$ARCH                                     \
+                  -DZLIB_LIBRARY="$DIRNAME/deps-$ARCH_OPTION/zlib/libz.a"                      \
+@@ -377,7 +377,7 @@ build_deps()
+     fi
+ 
+     # libadrenotools (for custom vulkan driver(s))
+-    if [ "$ARCH_OPTION" = "arm64-v8a" ]; then
++    if [ "$ARCH_OPTION" = "arm64-v8a" ] && [ -n "$STK_ADRENO_VULKAN" ]; then
+         if [ ! -f "$DIRNAME/deps-$ARCH_OPTION/libadrenotools.stamp" ]; then
+             echo "Compiling $ARCH_OPTION libadrenotools"
+             mkdir -p "$DIRNAME/deps-$ARCH_OPTION/libadrenotools"
+diff --git a/data/gui/screens/main_menu.stkgui b/data/gui/screens/main_menu.stkgui
+index b64b012..c977c94 100644
+--- a/data/gui/screens/main_menu.stkgui
++++ b/data/gui/screens/main_menu.stkgui
+@@ -4,21 +4,12 @@
+         <icon id="logo" align="center" proportion="5" width="90%" icon="gui/icons/logo.png"/>
+ 
+         <buttonbar id="menu_toprow" proportion="3" width="90%" align="center">
+-            <icon-button id="story" width="128" height="128"
+-                         icon="gui/icons/menu_story.png" focus_icon="gui/icons/menu_story_focus.png"
+-                         I18N="Main menu button"  text="Story Mode" word_wrap="true"/>
+             <icon-button id="new" width="128" height="128"
+                          icon="gui/icons/menu_race.png" focus_icon="gui/icons/menu_race_focus.png"
+                          I18N="Main menu button" text="Singleplayer" word_wrap="true"/>
+             <icon-button id="multiplayer" width="128" height="128"
+                          icon="gui/icons/menu_multi.png" focus_icon="gui/icons/menu_multi_focus.png"
+                          I18N="Main menu button" text="Splitscreen Multiplayer" word_wrap="true"/>
+-            <icon-button id="online" width="128" height="128"
+-                         icon="gui/icons/menu_online.png" focus_icon="gui/icons/menu_online_focus.png"
+-                         I18N="Main menu button" text="Online" word_wrap="true"/>
+-            <icon-button id="addons" width="128" height="128"
+-                         icon="gui/icons/menu_addons.png" focus_icon="gui/icons/menu_addons_focus.png"
+-                         I18N="Main menu button"  text="Addons" word_wrap="true"/>
+         </buttonbar>
+ 
+         <spacer width="10" height="6%"/>
+@@ -39,30 +30,12 @@
+                 <spacer width="10" height="10" />
+ 
+                 <buttonbar id="menu_bottomrow" x="0" y="0" width="42%" height="100%" align="center">
+-                    <icon-button id="test_gpwin" width="64" height="64" icon="gui/icons/main_options.png"
+-                                raw_text="TEST: GPWin" label_location="hover"/>
+-                    <icon-button id="test_gplose" width="64" height="64" icon="gui/icons/main_options.png"
+-                                raw_text="TEST: GPLose" label_location="hover"/>
+-                    <icon-button id="test_unlocked" width="64" height="64" icon="gui/icons/main_options.png"
+-                                raw_text="TEST: Unlocked" label_location="hover"/>
+-                    <icon-button id="test_unlocked2" width="64" height="64" icon="gui/icons/main_options.png"
+-                                raw_text="TEST: Unlocked 2" label_location="hover"/>
+-                    <icon-button id="test_intro" width="64" height="64" icon="gui/icons/main_options.png"
+-                                raw_text="TEST: Intro" label_location="hover"/>
+-                    <icon-button id="test_outro" width="64" height="64" icon="gui/icons/main_options.png"
+-                                raw_text="TEST: Outro" label_location="hover"/>
+                     <icon-button id="options" width="64" height="64" icon="gui/icons/main_options.png"
+                                 I18N="In the main screen"  text="Options" label_location="hover"/>
+                     <icon-button id="help" width="64" height="64" icon="gui/icons/main_help.png"
+                                 I18N="In the main screen" text="Help" label_location="hover"/>
+-                    <icon-button id="startTutorial" width="64" height="64" icon="gui/icons/tutorial.png"
+-                                I18N="In the main screen" text="Tutorial" label_location="hover"/>
+                     <icon-button id="highscores" width="64" height="64" icon="gui/icons/crown.png"
+                                 I18N="In the main screen" text="High Scores" label_location="hover"/>
+-                    <icon-button id="achievements" width="64" height="64" icon="gui/icons/gp_copy.png"
+-                                I18N="In the main screen" text="Achievements" label_location="hover"/>
+-                    <icon-button id="gpEditor" width="64" height="64" icon="gui/icons/gpeditor.png"
+-                                I18N="In the main screen" text="Grand Prix Editor" label_location="hover"/>
+                     <icon-button id="about" width="64" height="64" icon="gui/icons/main_about.png"
+                                 I18N="In the main screen" text="About" label_location="hover"/>
+                     <icon-button id="quit" width="64" height="64" icon="gui/icons/main_quit.png"
+diff --git a/lib/graphics_engine/src/ge_vulkan_features.cpp b/lib/graphics_engine/src/ge_vulkan_features.cpp
+index 1e0fea2..6cab775 100644
+--- a/lib/graphics_engine/src/ge_vulkan_features.cpp
++++ b/lib/graphics_engine/src/ge_vulkan_features.cpp
+@@ -219,7 +219,7 @@ void GEVulkanFeatures::init(GEVulkanDriver* vk)
+     g_supports_shader_draw_parameters = false;
+ #endif
+ 
+-#if defined(__ANDROID__) && defined(__aarch64__)
++#if defined(STK_ADRENO_VULKAN) && defined(__aarch64__)
+     // Freedreno is slow with bindless code
+     if (Android_Custom_Vulkan_Driver_In_Use() != NULL)
+         g_supports_multi_draw_indirect = false;
+diff --git a/src/input/gamepad_config.cpp b/src/input/gamepad_config.cpp
+index 4733cff..de816d7 100644
+--- a/src/input/gamepad_config.cpp
++++ b/src/input/gamepad_config.cpp
+@@ -512,6 +512,45 @@ void GamepadConfig::initSDLMapping()
+         setBindingFromTuple(PA_MENU_LEFT, actions_map.at(SDL_CONTROLLER_BUTTON_DPAD_LEFT));
+         setBindingFromTuple(PA_MENU_RIGHT, actions_map.at(SDL_CONTROLLER_BUTTON_DPAD_RIGHT));
+     }
++#ifdef ANDROID
++    // TV Racing: simple layout for children, and tolerate gamepads for which
++    // android does not report every button (upstream would leave these without
++    // any fire / nitro / drift binding).
++    {
++        auto bindFirst = [&](PlayerAction action, std::vector<int> candidates)
++        {
++            for (int button : candidates)
++            {
++                auto it = actions_map.find(button);
++                if (it != actions_map.end())
++                {
++                    setBindingFromTuple(action, it->second);
++                    return;
++                }
++            }
++            setBinding(action, Input::IT_NONE, 0, Input::AD_NEUTRAL);
++        };
++        if (actions_map.find(SDL_CONTROLLER_BUTTON_A) != actions_map.end() &&
++            actions_map.find(SDL_CONTROLLER_BUTTON_B) != actions_map.end())
++        {
++            bindFirst(PA_ACCEL,       { SDL_CONTROLLER_BUTTON_A });
++            bindFirst(PA_BRAKE,       { SDL_CONTROLLER_BUTTON_B });
++            bindFirst(PA_FIRE,        { SDL_CONTROLLER_BUTTON_X });
++            bindFirst(PA_LOOK_BACK,   { SDL_CONTROLLER_BUTTON_Y });
++            bindFirst(PA_NITRO,       { SDL_CONTROLLER_BUTTON_LEFTSHOULDER,
++                                        SDL_CONTROLLER_AXIS_TRIGGERLEFT_UP });
++            bindFirst(PA_DRIFT,       { SDL_CONTROLLER_BUTTON_RIGHTSHOULDER,
++                                        SDL_CONTROLLER_AXIS_TRIGGERRIGHT_UP });
++            bindFirst(PA_RESCUE,      { SDL_CONTROLLER_BUTTON_BACK,
++                                        SDL_CONTROLLER_BUTTON_LEFTSTICK });
++            bindFirst(PA_PAUSE_RACE,  { SDL_CONTROLLER_BUTTON_START,
++                                        SDL_CONTROLLER_BUTTON_GUIDE });
++            bindFirst(PA_MENU_SELECT, { SDL_CONTROLLER_BUTTON_A });
++            bindFirst(PA_MENU_CANCEL, { SDL_CONTROLLER_BUTTON_B });
++            return;
++        }
++    }
++#endif
+     // Goto fallback if not all required bindings are found
+     if (actions_map.find(SDL_CONTROLLER_BUTTON_A) == actions_map.end())
+         goto fallback;
+@@ -618,6 +657,34 @@ fallback:
+ #endif
+ }   // initSDLMapping
+ 
++// ----------------------------------------------------------------------------
++/** Only one input can be bound to each action, and the left stick is used for
++ *  steering and menus. This makes the d-pad work as well.
++ *  \return The matching action, or PA_BEFORE_FIRST if the button is not part
++ *          of the d-pad. */
++PlayerAction GamepadConfig::getDpadAction(int button, bool menu) const
++{
++#ifndef SERVER_ONLY
++    auto it = m_sdl_mapping.find(std::make_tuple(button, Input::AD_NEUTRAL));
++    if (it == m_sdl_mapping.end())
++        return PA_BEFORE_FIRST;
++    switch (it->second)
++    {
++    case SDL_CONTROLLER_BUTTON_DPAD_LEFT:
++        return menu ? PA_MENU_LEFT : PA_STEER_LEFT;
++    case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
++        return menu ? PA_MENU_RIGHT : PA_STEER_RIGHT;
++    case SDL_CONTROLLER_BUTTON_DPAD_UP:
++        return menu ? PA_MENU_UP : PA_BEFORE_FIRST;
++    case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
++        return menu ? PA_MENU_DOWN : PA_BEFORE_FIRST;
++    default:
++        break;
++    }
++#endif
++    return PA_BEFORE_FIRST;
++}   // getDpadAction
++
+ // ----------------------------------------------------------------------------
+ bool GamepadConfig::isAnalog(Input::InputType type, int id) const
+ {
+diff --git a/src/input/gamepad_config.hpp b/src/input/gamepad_config.hpp
+index d0b992f..9938fe4 100644
+--- a/src/input/gamepad_config.hpp
++++ b/src/input/gamepad_config.hpp
+@@ -122,6 +122,8 @@ public:
+     // ------------------------------------------------------------------------
+     void initSDLMapping();
+     // ------------------------------------------------------------------------
++    PlayerAction getDpadAction(int button, bool menu) const;
++    // ------------------------------------------------------------------------
+     bool useForceFeedback() const             { return m_use_force_feedback; }
+     // ------------------------------------------------------------------------
+     void setForceFeedback(bool val)            { m_use_force_feedback = val; }
+diff --git a/src/input/gamepad_device.cpp b/src/input/gamepad_device.cpp
+index 453f47a..28940c1 100644
+--- a/src/input/gamepad_device.cpp
++++ b/src/input/gamepad_device.cpp
+@@ -178,6 +178,8 @@ bool GamePadDevice::processAndMapInput(Input::InputType type, const int id,
+         // this gamepad doesn't even have that many axes
+         if (id >= m_configuration->getNumberOfAxes()) return false;
+ 
++        const Input::AxisDirection old_direction = m_prev_axis_directions[id];
++
+         if (getPlayer())
+         {
+             // going to negative from positive
+@@ -210,7 +212,12 @@ bool GamePadDevice::processAndMapInput(Input::InputType type, const int id,
+             // as completely independent input variants (as if they where
+             // two buttons).
+ 
+-            if(m_prev_axis_directions[id] == Input::AD_NEGATIVE)
++            if (old_direction == Input::AD_NEUTRAL)
++            {
++                // Nothing to release. Avoids that jitter of a resting stick
++                // cancels steering with the d-pad.
++            }
++            else if(m_prev_axis_directions[id] == Input::AD_NEGATIVE)
+             {
+                 // set negative id to 0
+                 resetAxisDirection(id, Input::AD_NEGATIVE);
+@@ -238,6 +245,18 @@ bool GamePadDevice::processAndMapInput(Input::InputType type, const int id,
+         success = m_configuration->getMenuAction(type, id, value, action);
+     }
+ 
++    if (!success && type == Input::IT_STICKBUTTON &&
++        (mode == InputManager::INGAME || abs(*value) > Input::MAX_VALUE/2))
++    {
++        PlayerAction dpad = static_cast<GamepadConfig*>(m_configuration)
++            ->getDpadAction(id, mode != InputManager::INGAME);
++        if (dpad != PA_BEFORE_FIRST)
++        {
++            *action = dpad;
++            success = true;
++        }
++    }
++
+     return success;
+ }   // processAndMapInput
+ 
+diff --git a/src/input/input_manager.cpp b/src/input/input_manager.cpp
+index 99cff96..aed90ae 100644
+--- a/src/input/input_manager.cpp
++++ b/src/input/input_manager.cpp
+@@ -998,12 +998,16 @@ EventPropagation InputManager::input(const SEvent& event)
+                               i, isButtonPressed);
+                 }
+ 
++                // Update the state before dispatching: starting a race handles
++                // further events (e.g. the release) inside of dispatchInput,
++                // and the next press would be ignored if the state was
++                // overwritten afterwards.
++                gp->setButtonPressed(i, isButtonPressed);
+                 dispatchInput(Input::IT_STICKBUTTON,
+                               event.JoystickEvent.Joystick, i,
+                               Input::AD_POSITIVE,
+                               isButtonPressed ? Input::MAX_VALUE : 0);
+             }
+-            gp->setButtonPressed(i, isButtonPressed);
+         }
+ 
+     }
+diff --git a/src/main.cpp b/src/main.cpp
+index 5bd1979..ab321a6 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -2443,8 +2443,8 @@ int main(int argc, char *argv[])
+             #ifdef MOBILE_STK
+             if (UserConfigParams::m_multitouch_controls == MULTITOUCH_CONTROLS_UNDEFINED)
+             {
+-                bool android_tv = false;
+-#ifdef ANDROID
++                bool android_tv = true; // TV Racing: never ask for touch setup
++#if 0
+                 // For some android tv sdl returns a touch screen device even it
+                 // doesn't have
+                 android_tv = SDL_IsAndroidTV();
+diff --git a/src/main_android.cpp b/src/main_android.cpp
+index 7f378c5..4969e34 100644
+--- a/src/main_android.cpp
++++ b/src/main_android.cpp
+@@ -119,8 +119,13 @@ void override_default_params_for_mobile()
+     // Disable light scattering for better performance
+     UserConfigParams::m_light_scatter = false;
+ 
+-    // Enable multitouch race GUI
+-    UserConfigParams::m_multitouch_draw_gui = true;
++    // TV Racing is played with gamepads only
++    UserConfigParams::m_multitouch_draw_gui = false;
++    UserConfigParams::m_multitouch_active = 0;
++
++    // Offline game for children: don't ask for internet access on first start.
++    // It can still be enabled in the options.
++    UserConfigParams::m_internet_status = 2; // IPERM_NOT_ALLOWED
+ 
+ #ifdef ANDROID
+     // For usage in StringUtils::getUserAgentString
+@@ -202,6 +207,11 @@ void override_default_params_for_mobile()
+     }
+     
+     int total_memory = ceilf((float)(SDL_GetSystemRAM()) / 1024);
++
++    // Advanced lighting is too slow for the GPU of typical TVs and TV boxes,
++    // even more so when the scene is rendered twice for splitscreen
++    if (total_memory < 4)
++        UserConfigParams::m_dynamic_lights = false;
+     
+     if ((total_memory >= 8) && (SDL_GetAndroidSDKVersion() >= 31))
+     {
+diff --git a/src/states_screens/main_menu_screen.cpp b/src/states_screens/main_menu_screen.cpp
+index ccd4a46..3b7f36e 100644
+--- a/src/states_screens/main_menu_screen.cpp
++++ b/src/states_screens/main_menu_screen.cpp
+@@ -95,12 +95,6 @@ void MainMenuScreen::loadedFromFile()
+     RibbonWidget* rw_top = getWidget<RibbonWidget>("menu_toprow");
+     assert(rw_top != NULL);
+     
+-    if (track_manager->getTrack("overworld") == NULL ||
+-        track_manager->getTrack("introcutscene") == NULL ||
+-        track_manager->getTrack("introcutscene2") == NULL)
+-    {
+-        rw_top->removeChildNamed("story");
+-    }
+ 
+ #if DEBUG_MENU_ITEM != 1
+     RibbonWidget* rw = getWidget<RibbonWidget>("menu_bottomrow");
+@@ -166,10 +160,14 @@ void MainMenuScreen::init()
+ #ifndef SERVER_ONLY
+     if (addons_manager && addons_manager->isLoading())
+     {
++        // TV Racing: the addons button is removed from the menu
+         IconButtonWidget* w = getWidget<IconButtonWidget>("addons");
+-        w->setActive(false);
+-        w->resetAllBadges();
+-        w->setBadge(LOADING_BADGE);
++        if (w)
++        {
++            w->setActive(false);
++            w->resetAllBadges();
++            w->setBadge(LOADING_BADGE);
++        }
+     }
+ 
+     // Initialize news iteration, show dialog when there's important news
+@@ -341,9 +339,8 @@ void MainMenuScreen::onUpdate(float delta)
+         return;
+ 
+ #ifdef ANDROID
+-    // Don't show tutorial dialog on Android TV
+-    if (SDL_IsAndroidTV())
+-        return;
++    // TV Racing: the tutorial explains touch / keyboard controls
++    return;
+ #endif
+ 
+     player->incrementUseFrequency();

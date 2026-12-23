@@ -1,0 +1,6 @@
+dist/
+*.jks
+*.keystore
+password.txt
+__pycache__/
+.github/modernize/
