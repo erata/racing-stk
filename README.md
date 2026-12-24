@@ -9,14 +9,16 @@ Oyun, [SuperTuxKart 1.5](https://github.com/supertuxkart/stk-code/tree/1.5) üze
 1. [Releases](../../releases) sayfasından `TV-Racing-*.apk` dosyasını indir.
 2. APK'yı televizyona aktar:
    - **USB bellekle:** Dosyayı belleğe kopyala, televizyonda bir dosya yöneticisiyle aç. TV sorarsa "bilinmeyen kaynaklardan yükleme" iznini ver.
-   - **Bilgisayardan:** TV'de geliştirici seçeneklerinden ağ üzerinden hata ayıklamayı aç, sonra `adb connect TV_IP_ADRESI` ve `adb install -r TV-Racing-1.0.0.apk` çalıştır.
-3. Kumandaları TV'nin Bluetooth ayarlarından eşleştir ya da USB ile tak.
+   - **Bilgisayardan:** TV'de geliştirici seçeneklerinden ağ üzerinden hata ayıklamayı aç, sonra `adb connect TV_IP_ADRESI` ve `adb install -r TV-Racing-1.1.0.apk` çalıştır.
+3. Kumandaları TV'nin Bluetooth ayarlarından eşleştir, USB ile tak ya da 2.4G kumandanın USB alıcısını televizyona tak.
 4. TV ana ekranından **TV Racing**'i aç. İlk açılışta oyun verileri bir kez hazırlanır.
+
+Yeni sürüm eskisinin üzerine kurulur; önce kaldırmak gerekmez.
 
 ## Oynama
 
-- **Tek Oyunculu:** Arabayı, yarış türünü ve pisti seç.
-- **Bölmeli Ekran Çok Oyunculu:** Her oyuncu kendi kumandasında **A** tuşuna basarak katılır, sonra arabasını seçer. Menüleri ilk katılan oyuncu yönetir.
+- **Tek Oyunculu:** Arabayı, yarış türünü ve pisti seç. Yarışta rastgele seçilen 5 sanal rakip olur. Sayı, pist ekranındaki **Yapay zeka araç sayısı** ayarından değiştirilebilir.
+- **Bölmeli Ekran Çok Oyunculu:** Her oyuncu kendi kumandasında **A** tuşuna basarak katılır, sonra arabasını seçer. Yarışa 3 sanal rakip de katılır. Menüleri ilk katılan oyuncu yönetir.
 
 | Tuş (Xbox / PlayStation) | Yarışta | Menüde |
 | --- | --- | --- |
@@ -30,12 +32,30 @@ Oyun, [SuperTuxKart 1.5](https://github.com/supertuxkart/stk-code/tree/1.5) üze
 | Back / Share | Aracı kurtar | |
 | Start / Options | Duraklat | |
 
+### Markasız 2.4G / USB kumandalar
+
+Oyun çubuklarıyla (game stick) gelen kumandalar Android'e tuş adı yerine yalnızca tuş numarası bildirir ve dört ana tuşun sırası modele göre değişir. Bu kumandalar için düzen, sıradan etkilenmeyecek şekilde ayarlanmıştır:
+
+| Tuş | Yarışta | Menüde |
+| --- | --- | --- |
+| Sol çubuk veya yön tuşları | Direksiyon | Gezinme |
+| Dört ana tuş | İkisi gaz, ikisi eşya | Hepsi seçer |
+| R2 | Gaz | |
+| L2 | Fren, geri | |
+| L1 | Nitro | Geri |
+| R1 | Kayma (drift) | |
+| Select | Aracı kurtar | Geri |
+| Start | Duraklat | Seç |
+| R3 (sağ çubuğa bas) | Arkaya bak | |
+
 Tuşlar **Seçenekler > Kontroller** bölümünden değiştirilebilir. İki oyuncuda ekran üst/alt olarak bölünür; yan yana bölme **Seçenekler > Ekran** bölümünden seçilebilir. Oyun yavaşsa grafik düzeyini **Seçenekler > Grafik** bölümünden düşür.
 
 ## SuperTuxKart'tan farkları
 
 - Kumandalar için çocuklara uygun hazır tuş düzeni; yön tuşları da çalışır.
 - Bazı düğmelerini Android'in bildirmediği kumandalarda da hazır tuş ataması yapılır.
+- Tuş adlarını bildirmeyen markasız kumandalar tanınır.
+- Tek oyunculu yarışta 5, iki oyunculu yarışta 3 rastgele sanal rakip hazır gelir.
 - Ana menüde yalnızca TV'de gerekli seçenekler vardır.
 - İlk açılışta internet izni, öğretici ve dokunmatik ayar soruları çıkmaz; internet kapalı başlar.
 - Yarış başladıktan sonraki ilk gaz basışının algılanmaması düzeltildi.
@@ -54,7 +74,7 @@ keytool -genkeypair -keystore release.jks -alias tvracing -keyalg RSA -keysize 3
 
 export ANDROID_SDK=$HOME/Android/Sdk
 export STK_KEYSTORE=$PWD/release.jks STK_STOREPASS=PAROLAN
-bash build.sh        # sonuç: dist/TV-Racing-1.0.0.apk
+bash build.sh        # sonuç: dist/TV-Racing-1.1.0.apk
 ```
 
 WSL'de Windows yollarının `PATH` içinde olması CMake'i çok yavaşlatır; betik bu yüzden kendi `PATH` değerini kullanır.

@@ -211,11 +211,133 @@ index 1e0fea2..6cab775 100644
      // Freedreno is slow with bindless code
      if (Android_Custom_Vulkan_Driver_In_Use() != NULL)
          g_supports_multi_draw_indirect = false;
+diff --git a/src/config/user_config.hpp b/src/config/user_config.hpp
+index 4495c67..d0f28d1 100644
+--- a/src/config/user_config.hpp
++++ b/src/config/user_config.hpp
+@@ -937,16 +937,21 @@ namespace UserConfigParams
+ 
+     // ---- Gamemode setup
+     PARAM_PREFIX UIntToUIntUserConfigParam m_num_karts_per_gamemode
+-        PARAM_DEFAULT(UIntToUIntUserConfigParam("num-karts-per-gamemode",
+-            "The Number of karts per gamemode.",
++        PARAM_DEFAULT(UIntToUIntUserConfigParam("tv-num-karts-per-gamemode",
++            "The Number of karts per gamemode (+100000: splitscreen).",
+             {{ "gamemode-list", "gamemode", "num-karts" }},
+             {
+-                { 0u, 4u },
+-                { 1002u, 5u },
+-                { 1100u, 4u },
+-                { 1101u, 4u },
++                { 0u, 6u },
++                { 1002u, 6u },
++                { 1100u, 6u },
++                { 1101u, 6u },
+                 { 2000u, 4u },
+-                { 2001u, 4u }
++                { 2001u, 4u },
++                { 101002u, 5u },
++                { 101100u, 5u },
++                { 101101u, 5u },
++                { 102000u, 4u },
++                { 102001u, 4u }
+             }
+         ));
+ 
+diff --git a/src/input/device_manager.cpp b/src/input/device_manager.cpp
+index 189172c..e4f1bba 100644
+--- a/src/input/device_manager.cpp
++++ b/src/input/device_manager.cpp
+@@ -40,7 +40,7 @@
+ #define INPUT_MODE_DEBUG 0
+ 
+ static const char  INPUT_FILE_NAME[]  = "input.xml";
+-static const int   INPUT_FILE_VERSION = 1;
++static const int   INPUT_FILE_VERSION = 2;
+ 
+ DeviceManager::DeviceManager()
+ {
+@@ -492,10 +492,6 @@ bool DeviceManager::load()
+     int version=0;
+     if(!input->get("version", &version) || version != INPUT_FILE_VERSION )
+     {
+-        //I18N: shown when config file is too old
+-        GUIEngine::showMessage(_("Please re-configure your key bindings."));
+-        GUIEngine::showMessage(_("Your input config file is not compatible "
+-                                 "with this version of STK."));
+         delete input;
+         return false;
+     }
 diff --git a/src/input/gamepad_config.cpp b/src/input/gamepad_config.cpp
-index 4733cff..de816d7 100644
+index 4733cff..a670a88 100644
 --- a/src/input/gamepad_config.cpp
 +++ b/src/input/gamepad_config.cpp
-@@ -512,6 +512,45 @@ void GamepadConfig::initSDLMapping()
+@@ -65,6 +65,7 @@ GamepadConfig::GamepadConfig( const std::string &name,
+     m_desensitize  = false;
+     m_use_force_feedback = true;
+     m_auto_center = 20;
++    m_generic = false;
+     setDefaultBinds();
+ }   // GamepadConfig
+ 
+@@ -79,6 +80,7 @@ GamepadConfig::GamepadConfig() : DeviceConfig()
+     m_desensitize  = false;
+     m_use_force_feedback = true;
+     m_auto_center = 20;
++    m_generic = false;
+     setDefaultBinds();
+ }   // GamepadConfig
+ 
+@@ -320,13 +322,46 @@ bool GamepadConfig::getMappingTuple(const std::string& rhs,
+ }   // getMappingTuple
+ 
+ // ----------------------------------------------------------------------------
+-void GamepadConfig::initSDLController(const std::string& mapping, int buttons,
+-                                      int axes, int hats)
++void GamepadConfig::initSDLController(const std::string& sdl_mapping,
++                                      int buttons, int axes, int hats)
+ {
+     if (!m_sdl_mapping.empty() ||
+         m_axis_count > 0 || m_button_count > 0 || m_hat_count > 0)
+         return;
+ 
++    std::string mapping = sdl_mapping;
++#ifdef ANDROID
++    // Unbranded gamepads (2.4G dongles of game sticks etc.) only number their
++    // buttons: 4 face buttons, L1, R1, L2, R2, select, start, L3, R3.
++    // Android reports them either as BUTTON_1 .. BUTTON_12 (SDL button 20 and
++    // up, without any mapping), or misnamed as A, B, C, X, Y, Z, L1, R1, L2,
++    // R2, select, start (recognised by C / Z without any thumbstick button).
++    const char* generic = NULL;
++    if (mapping.empty() && buttons >= 24)
++    {
++        generic = "none,generic,y:b20,b:b21,a:b22,x:b23,leftshoulder:b24,"
++            "rightshoulder:b25,lefttrigger:b26,righttrigger:b27,back:b28,"
++            "start:b29,leftstick:b30,rightstick:b31,";
++    }
++    else if (buttons == 19 &&
++        mapping.find("start:") != std::string::npos &&
++        mapping.find("leftstick:") == std::string::npos &&
++        mapping.find("rightstick:") == std::string::npos)
++    {
++        generic = "none,generic,y:b0,b:b1,a:b17,x:b2,leftshoulder:b3,"
++            "rightshoulder:b18,lefttrigger:b9,righttrigger:b10,back:b15,"
++            "start:b16,leftstick:b4,rightstick:b6,";
++    }
++    if (generic)
++    {
++        m_generic = true;
++        mapping = std::string(generic) + "dpup:b11,dpdown:b12,dpleft:b13,"
++            "dpright:b14,leftx:a0,lefty:a1,";
++        Log::info("GamepadConfig", "Using generic layout for %s.",
++            getName().c_str());
++    }
++#endif
++
+     m_button_count = buttons;
+     m_axis_count = axes;
+     m_hat_count = hats;
+@@ -512,6 +547,54 @@ void GamepadConfig::initSDLMapping()
          setBindingFromTuple(PA_MENU_LEFT, actions_map.at(SDL_CONTROLLER_BUTTON_DPAD_LEFT));
          setBindingFromTuple(PA_MENU_RIGHT, actions_map.at(SDL_CONTROLLER_BUTTON_DPAD_RIGHT));
      }
@@ -254,6 +376,15 @@ index 4733cff..de816d7 100644
 +                                        SDL_CONTROLLER_BUTTON_GUIDE });
 +            bindFirst(PA_MENU_SELECT, { SDL_CONTROLLER_BUTTON_A });
 +            bindFirst(PA_MENU_CANCEL, { SDL_CONTROLLER_BUTTON_B });
++            if (m_generic)
++            {
++                // The order of the face buttons differs between models, so
++                // don't rely on it for braking or leaving a menu. The other
++                // face buttons are handled in getExtraAction.
++                bindFirst(PA_BRAKE,     { SDL_CONTROLLER_AXIS_TRIGGERLEFT_UP });
++                bindFirst(PA_LOOK_BACK, { SDL_CONTROLLER_BUTTON_RIGHTSTICK });
++                bindFirst(PA_MENU_CANCEL, { SDL_CONTROLLER_BUTTON_BACK });
++            }
 +            return;
 +        }
 +    }
@@ -261,16 +392,16 @@ index 4733cff..de816d7 100644
      // Goto fallback if not all required bindings are found
      if (actions_map.find(SDL_CONTROLLER_BUTTON_A) == actions_map.end())
          goto fallback;
-@@ -618,6 +657,34 @@ fallback:
+@@ -618,6 +701,53 @@ fallback:
  #endif
  }   // initSDLMapping
  
 +// ----------------------------------------------------------------------------
 +/** Only one input can be bound to each action, and the left stick is used for
-+ *  steering and menus. This makes the d-pad work as well.
-+ *  \return The matching action, or PA_BEFORE_FIRST if the button is not part
-+ *          of the d-pad. */
-+PlayerAction GamepadConfig::getDpadAction(int button, bool menu) const
++ *  steering and menus. This makes the d-pad and some alternative buttons work
++ *  as well, if they are not bound to anything else.
++ *  \return The matching action, or PA_BEFORE_FIRST if there is none. */
++PlayerAction GamepadConfig::getExtraAction(int button, bool menu) const
 +{
 +#ifndef SERVER_ONLY
 +    auto it = m_sdl_mapping.find(std::make_tuple(button, Input::AD_NEUTRAL));
@@ -286,31 +417,60 @@ index 4733cff..de816d7 100644
 +        return menu ? PA_MENU_UP : PA_BEFORE_FIRST;
 +    case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
 +        return menu ? PA_MENU_DOWN : PA_BEFORE_FIRST;
++    case SDL_CONTROLLER_BUTTON_START:
++        return menu ? PA_MENU_SELECT : PA_BEFORE_FIRST;
++    case SDL_CONTROLLER_BUTTON_B:
++        if (m_generic)
++            return menu ? PA_MENU_SELECT : PA_ACCEL;
++        break;
++    case SDL_CONTROLLER_BUTTON_X:
++    case SDL_CONTROLLER_BUTTON_Y:
++        if (m_generic)
++            return menu ? PA_MENU_SELECT : PA_FIRE;
++        break;
++    case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:
++        if (m_generic && menu)
++            return PA_MENU_CANCEL;
++        break;
++    case SDL_CONTROLLER_AXIS_TRIGGERRIGHT_UP:
++        if (m_generic && !menu)
++            return PA_ACCEL;
++        break;
 +    default:
 +        break;
 +    }
 +#endif
 +    return PA_BEFORE_FIRST;
-+}   // getDpadAction
++}   // getExtraAction
 +
  // ----------------------------------------------------------------------------
  bool GamepadConfig::isAnalog(Input::InputType type, int id) const
  {
 diff --git a/src/input/gamepad_config.hpp b/src/input/gamepad_config.hpp
-index d0b992f..9938fe4 100644
+index d0b992f..9fc493a 100644
 --- a/src/input/gamepad_config.hpp
 +++ b/src/input/gamepad_config.hpp
-@@ -122,6 +122,8 @@ public:
+@@ -62,6 +62,9 @@ private:
+     bool m_use_force_feedback;
+     int m_auto_center;
+ 
++    /** True for an unbranded gamepad without known button names. */
++    bool m_generic;
++
+     std::map<std::tuple<int, Input::AxisDirection>, int> m_sdl_mapping;
+ 
+     std::set<int> m_digital_axes;
+@@ -122,6 +125,8 @@ public:
      // ------------------------------------------------------------------------
      void initSDLMapping();
      // ------------------------------------------------------------------------
-+    PlayerAction getDpadAction(int button, bool menu) const;
++    PlayerAction getExtraAction(int button, bool menu) const;
 +    // ------------------------------------------------------------------------
      bool useForceFeedback() const             { return m_use_force_feedback; }
      // ------------------------------------------------------------------------
      void setForceFeedback(bool val)            { m_use_force_feedback = val; }
 diff --git a/src/input/gamepad_device.cpp b/src/input/gamepad_device.cpp
-index 453f47a..28940c1 100644
+index 453f47a..ee45e90 100644
 --- a/src/input/gamepad_device.cpp
 +++ b/src/input/gamepad_device.cpp
 @@ -178,6 +178,8 @@ bool GamePadDevice::processAndMapInput(Input::InputType type, const int id,
@@ -343,11 +503,11 @@ index 453f47a..28940c1 100644
 +    if (!success && type == Input::IT_STICKBUTTON &&
 +        (mode == InputManager::INGAME || abs(*value) > Input::MAX_VALUE/2))
 +    {
-+        PlayerAction dpad = static_cast<GamepadConfig*>(m_configuration)
-+            ->getDpadAction(id, mode != InputManager::INGAME);
-+        if (dpad != PA_BEFORE_FIRST)
++        PlayerAction extra = static_cast<GamepadConfig*>(m_configuration)
++            ->getExtraAction(id, mode != InputManager::INGAME);
++        if (extra != PA_BEFORE_FIRST)
 +        {
-+            *action = dpad;
++            *action = extra;
 +            success = true;
 +        }
 +    }
@@ -471,3 +631,71 @@ index ccd4a46..3b7f36e 100644
  #endif
  
      player->incrementUseFrequency();
+diff --git a/src/states_screens/track_info_screen.cpp b/src/states_screens/track_info_screen.cpp
+index dcd8e50..1226ef5 100644
+--- a/src/states_screens/track_info_screen.cpp
++++ b/src/states_screens/track_info_screen.cpp
+@@ -55,6 +55,15 @@ using namespace irr::video;
+ using namespace irr::core;
+ using namespace GUIEngine;
+ 
++// ----------------------------------------------------------------------------
++/** Remember the number of opponents separately for splitscreen, so that a
++ *  setting for two players does not reduce the single player opponents. */
++static unsigned getNumKartsKey()
++{
++    unsigned key = (unsigned)RaceManager::get()->getMinorMode();
++    return RaceManager::get()->getNumLocalPlayers() > 1 ? key + 100000 : key;
++}   // getNumKartsKey
++
+ // ----------------------------------------------------------------------------
+ /** Constructor, which loads the corresponding track_info.stkgui file. */
+ TrackInfoScreen::TrackInfoScreen()
+@@ -194,7 +203,7 @@ void TrackInfoScreen::init()
+ 
+         // Set the default number of AIs
+         int num_ai = int(UserConfigParams::m_num_karts_per_gamemode
+-            [RaceManager::get()->getMinorMode()]) - local_players;
++            [getNumKartsKey()]) - local_players;
+ 
+         // Avoid negative numbers (which can happen if e.g. the number of karts
+         // in a previous race was lower than the number of players now.
+@@ -324,7 +333,7 @@ void TrackInfoScreen::init()
+         m_ai_kart_spinner->setActive(false);
+         RaceManager::get()->setNumKarts(RaceManager::get()->getNumLocalPlayers());
+         
+-        UserConfigParams::m_num_karts_per_gamemode[RaceManager::get()->getMinorMode()] = RaceManager::get()->getNumLocalPlayers();
++        UserConfigParams::m_num_karts_per_gamemode[getNumKartsKey()] = RaceManager::get()->getNumLocalPlayers();
+     }
+     else if (record_available)
+     {
+@@ -612,9 +621,9 @@ void TrackInfoScreen::onEnterPressedInternal()
+     }
+ 
+     if (UserConfigParams::m_num_karts_per_gamemode
+-        [RaceManager::get()->getMinorMode()] != unsigned(local_players + num_ai))
++        [getNumKartsKey()] != unsigned(local_players + num_ai))
+     {
+-        UserConfigParams::m_num_karts_per_gamemode[RaceManager::get()->getMinorMode()] = local_players + num_ai;
++        UserConfigParams::m_num_karts_per_gamemode[getNumKartsKey()] = local_players + num_ai;
+     }
+ 
+     // Disable accidentally unlocking of a challenge
+@@ -720,7 +729,7 @@ void TrackInfoScreen::eventCallback(Widget* widget, const std::string& name,
+         if (record)
+         {
+             RaceManager::get()->setNumKarts(RaceManager::get()->getNumLocalPlayers());
+-            UserConfigParams::m_num_karts_per_gamemode[RaceManager::get()->getMinorMode()] = RaceManager::get()->getNumLocalPlayers();
++            UserConfigParams::m_num_karts_per_gamemode[getNumKartsKey()] = RaceManager::get()->getNumLocalPlayers();
+         }
+     }
+     else if (name=="ai-spinner")
+@@ -733,7 +742,7 @@ void TrackInfoScreen::eventCallback(Widget* widget, const std::string& name,
+         {
+             const int num_ai = m_ai_kart_spinner->getValue();
+             RaceManager::get()->setNumKarts( RaceManager::get()->getNumLocalPlayers() + num_ai );
+-            UserConfigParams::m_num_karts_per_gamemode[RaceManager::get()->getMinorMode()] = RaceManager::get()->getNumLocalPlayers() + num_ai;
++            UserConfigParams::m_num_karts_per_gamemode[getNumKartsKey()] = RaceManager::get()->getNumLocalPlayers() + num_ai;
+             updateHighScores();
+         }
+     }
