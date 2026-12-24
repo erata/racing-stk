@@ -9,7 +9,7 @@ Oyun, [SuperTuxKart 1.5](https://github.com/supertuxkart/stk-code/tree/1.5) üze
 1. [Releases](../../releases) sayfasından `TV-Racing-*.apk` dosyasını indir.
 2. APK'yı televizyona aktar:
    - **USB bellekle:** Dosyayı belleğe kopyala, televizyonda bir dosya yöneticisiyle aç. TV sorarsa "bilinmeyen kaynaklardan yükleme" iznini ver.
-   - **Bilgisayardan:** TV'de geliştirici seçeneklerinden ağ üzerinden hata ayıklamayı aç, sonra `adb connect TV_IP_ADRESI` ve `adb install -r TV-Racing-1.2.0.apk` çalıştır.
+   - **Bilgisayardan:** TV'de geliştirici seçeneklerinden ağ üzerinden hata ayıklamayı aç, sonra `adb connect TV_IP_ADRESI` ve `adb install -r TV-Racing-1.2.1.apk` çalıştır.
 3. Kumandaları TV'nin Bluetooth ayarlarından eşleştir, USB ile tak ya da 2.4G kumandanın USB alıcısını televizyona tak.
 4. TV ana ekranından **TV Racing**'i aç. İlk açılışta oyun verileri bir kez hazırlanır.
 
@@ -34,7 +34,7 @@ Yeni sürüm eskisinin üzerine kurulur; önce kaldırmak gerekmez.
 
 ### Tek USB alıcısını paylaşan iki kumanda
 
-Android böyle bir alıcıyı çoğu zaman tek kumanda olarak tanır. Bu durumda **Bölmeli Ekran Çok Oyunculu** seçilince TV, "TV Racing uygulamasının USB aygıtına erişmesine izin verilsin mi?" diye sorar. **Tamam** seçilince iki kumanda ayrı oyuncu olur. Yanlışlıkla reddedilirse menüye dönüp yeniden girmek yeterlidir. Alıcı çıkarılıp takılınca izin yeniden istenir.
+Android böyle bir alıcıyı çoğu zaman tek kumanda olarak tanır. Bu yüzden **Bölmeli Ekran Çok Oyunculu** seçilince TV, "TV Racing uygulamasının USB aygıtına erişmesine izin verilsin mi?" diye sorar. **Tamam** seçilince iki kumanda ayrı oyuncu olur. Pencerede önce **İptal** seçili gelir, sağa basıp **Tamam**'a geçmek gerekir. Yanlışlıkla reddedilirse bir kez daha sorulur; sonra menüye dönüp yeniden girmek yeterlidir. Ardından ekranın altında "2 konsol hazır" ya da ikinci konsolun neden bulunamadığı yazar. Alıcı çıkarılıp takılınca izin yeniden istenir.
 
 ### Markasız 2.4G / USB kumandalar
 
@@ -80,7 +80,7 @@ keytool -genkeypair -keystore release.jks -alias tvracing -keyalg RSA -keysize 3
 
 export ANDROID_SDK=$HOME/Android/Sdk
 export STK_KEYSTORE=$PWD/release.jks STK_STOREPASS=PAROLAN
-bash build.sh        # sonuç: dist/TV-Racing-1.2.0.apk
+bash build.sh        # sonuç: dist/TV-Racing-1.2.1.apk
 ```
 
 WSL'de Windows yollarının `PATH` içinde olması CMake'i çok yavaşlatır; betik bu yüzden kendi `PATH` değerini kullanır.

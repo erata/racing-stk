@@ -216,10 +216,10 @@ index 189b24c..79c1e0f 100644
          if (SDLActivity.mSDLThread != null)
 diff --git a/android/src/main/java/UsbGamepads.java b/android/src/main/java/UsbGamepads.java
 new file mode 100644
-index 0000000..aa5f0d2
+index 0000000..049ace2
 --- /dev/null
 +++ b/android/src/main/java/UsbGamepads.java
-@@ -0,0 +1,754 @@
+@@ -0,0 +1,941 @@
 +package org.supertuxkart.stk_dbg;
 +
 +import org.libsdl.app.SDLControllerManager;
@@ -244,29 +244,33 @@ index 0000000..aa5f0d2
 +import android.util.Log;
 +import android.view.InputDevice;
 +import android.view.KeyEvent;
++import android.widget.Toast;
 +
 +import java.util.ArrayList;
 +import java.util.HashMap;
 +import java.util.HashSet;
 +import java.util.Iterator;
 +import java.util.List;
++import java.util.Locale;
 +import java.util.Map;
 +import java.util.Set;
++import java.util.TreeMap;
 +import java.util.concurrent.CountDownLatch;
 +import java.util.concurrent.TimeUnit;
 +
 +/** Many 2.4G receivers serve two gamepads with a single USB device. Android
 + *  often reports such a receiver as one gamepad, so two players can not be told
 + *  apart. This class reads the receiver directly and adds one SDL joystick for
-+ *  each gamepad. It is only used if a splitscreen game is started while Android
-+ *  knows less than two gamepads. The receiver is given back to Android whenever
++ *  each gamepad. It is only used if a splitscreen game is started. The number of
++ *  gamepads known to Android is no reason to skip that: many TVs report their
++ *  own remote controls as gamepads. The receiver is given back to Android whenever
 + *  the game is paused or closed. */
 +class UsbGamepads extends BroadcastReceiver
 +{
 +    private static final String TAG = "UsbGamepads";
 +    private static final String ACTION_PERMISSION =
 +        "org.tvracing.stk.USB_PERMISSION";
-+    private static final String PREFS = "usb_gamepads";
++    private static final String PREFS = "usb_gamepads_2";
 +    /** Android uses small numbers for its own input devices. */
 +    private static final int FIRST_ID = 1000000;
 +
@@ -274,6 +278,8 @@ index 0000000..aa5f0d2
 +    static class Field
 +    {
 +        int m_report, m_bit, m_size, m_min, m_max;
++        /** Usage and number of the inner collection. */
++        int m_usage, m_part;
 +        int m_axis = -1, m_button = -1, m_dpad = -1;
 +        boolean m_hat;
 +        // --------------------------------------------------------------------
@@ -354,7 +360,9 @@ index 0000000..aa5f0d2
 +    private final Map<String, Receiver> m_receivers =
 +        new HashMap<String, Receiver>();
 +    private final Set<String> m_asked = new HashSet<String>();
-+    private boolean m_resumed, m_wanted;
++    private boolean m_resumed, m_wanted, m_repeated, m_report;
++    /** Why a receiver can not be used. */
++    private String m_problem = "";
 +    private int m_next_id = FIRST_ID;
 +    // ------------------------------------------------------------------------
 +    UsbGamepads(Activity activity)
@@ -390,6 +398,9 @@ index 0000000..aa5f0d2
 +            {
 +                m_resumed = true;
 +                openAll();
++                if (m_report)
++                    showResult();
++                m_report = false;
 +            }
 +        });
 +    }
@@ -425,27 +436,96 @@ index 0000000..aa5f0d2
 +            @Override
 +            public void run()
 +            {
-+                if (m_manager == null || countGamepads() >= 2)
-+                    return;
 +                m_wanted = true;
++                m_problem = "";
++                m_repeated = false;
 +                openAll();
-+                for (UsbDevice device : m_manager.getDeviceList().values())
-+                {
-+                    if (isCandidate(device) &&
-+                        !m_manager.hasPermission(device) &&
-+                        m_asked.add(device.getDeviceName()))
-+                    {
-+                        Log.i(TAG, "Asking for " + device.getDeviceName());
-+                        Intent intent = new Intent(ACTION_PERMISSION);
-+                        intent.setPackage(m_activity.getPackageName());
-+                        // The system adds the result to this intent
-+                        int flags = Build.VERSION.SDK_INT >= 31 ?
-+                            PendingIntent.FLAG_MUTABLE : 0;
-+                        m_manager.requestPermission(device, PendingIntent
-+                            .getBroadcast(m_activity, 0, intent, flags));
-+                        return;
-+                    }
-+                }
++                if (!askPermission())
++                    showResult();
++            }
++        });
++    }
++    // ------------------------------------------------------------------------
++    /** Returns true if the user is asked now. */
++    private boolean askPermission()
++    {
++        if (m_manager == null)
++            return false;
++        for (UsbDevice device : m_manager.getDeviceList().values())
++        {
++            if (!isCandidate(device) || m_manager.hasPermission(device) ||
++                !m_asked.add(device.getDeviceName()))
++                continue;
++            Log.i(TAG, "Asking for " + device.getDeviceName());
++            Intent intent = new Intent(ACTION_PERMISSION);
++            intent.setPackage(m_activity.getPackageName());
++            // The system adds the result to this intent
++            int flags = Build.VERSION.SDK_INT >= 31 ?
++                PendingIntent.FLAG_MUTABLE : 0;
++            m_manager.requestPermission(device, PendingIntent
++                .getBroadcast(m_activity, 0, intent, flags));
++            showText(isTurkish() ?
++                "\u0130ki konsol i\u00e7in sa\u011fdaki d\u00fc\u011fmeyi (Tamam) se\u00e7in" :
++                "Choose the right button (OK) to use two gamepads");
++            return true;
++        }
++        return false;
++    }
++    // ------------------------------------------------------------------------
++    /** Tells the players if two gamepads can be used, and why not otherwise:
++     *  there is no other way to find that out on a TV. */
++    private void showResult()
++    {
++        int own = 0, other = 0;
++        for (Receiver r : m_receivers.values())
++        {
++            for (Port port : r.m_ports)
++                own += port.m_pads.size();
++        }
++        for (int id : InputDevice.getDeviceIds())
++        {
++            InputDevice input = InputDevice.getDevice(id);
++            // The remote controls of the TV have no USB device, and a receiver
++            // which is read by the game may still be listed for a moment
++            if (isGamepad(input) && !isOpen(input) && (m_manager == null ||
++                countDevices(input.getVendorId(), input.getProductId()) > 0))
++                other++;
++        }
++        boolean turkish = isTurkish();
++        String text;
++        if (own + other >= 2)
++        {
++            if (own == 0)
++                return;
++            text = turkish ? (own + other) + " konsol haz\u0131r" :
++                (own + other) + " gamepads ready";
++        }
++        else
++        {
++            String reason = !m_problem.isEmpty() ? m_problem :
++                m_manager == null ? "no USB" :
++                m_manager.getDeviceList().isEmpty() ? "no USB devices" :
++                "gamepads: " + (own + other);
++            text = (turkish ? "\u0130kinci konsol bulunamad\u0131" :
++                "No second gamepad found") + " (" + reason + ")";
++        }
++        showText(text);
++    }
++    // ------------------------------------------------------------------------
++    private static boolean isTurkish()
++    {
++        return Locale.getDefault().getLanguage().equals("tr");
++    }
++    // ------------------------------------------------------------------------
++    private void showText(final String text)
++    {
++        Log.i(TAG, text);
++        m_activity.runOnUiThread(new Runnable()
++        {
++            @Override
++            public void run()
++            {
++                Toast.makeText(m_activity, text, Toast.LENGTH_LONG).show();
 +            }
 +        });
 +    }
@@ -457,8 +537,26 @@ index 0000000..aa5f0d2
 +        if (ACTION_PERMISSION.equals(intent.getAction()))
 +        {
 +            // Ask again the next time if it was refused by mistake
-+            m_asked.clear();
++            UsbDevice asked =
++                (UsbDevice)intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
 +            openAll();
++            if (asked != null && !m_manager.hasPermission(asked))
++                m_problem = "no permission " + getKey(asked);
++            // "Cancel" is focused first, so it is easily pressed by mistake
++            if (asked != null && !m_manager.hasPermission(asked) && !m_repeated)
++            {
++                m_repeated = true;
++                m_asked.remove(asked.getDeviceName());
++            }
++            // There may be another receiver
++            if (!askPermission())
++            {
++                m_asked.clear();
++                // The game is still paused by the question
++                m_report = !m_resumed;
++                if (m_resumed)
++                    showResult();
++            }
 +            return;
 +        }
 +        UsbDevice device =
@@ -471,33 +569,43 @@ index 0000000..aa5f0d2
 +            remove(r);
 +    }
 +    // ------------------------------------------------------------------------
-+    /** The number of gamepads which can be told apart. */
-+    private int countGamepads()
++    private boolean isOpen(InputDevice input)
 +    {
-+        int count = 0;
 +        for (Receiver r : m_receivers.values())
 +        {
-+            for (Port port : r.m_ports)
-+                count += port.m_pads.size();
++            if (r.m_device.getVendorId() == input.getVendorId() &&
++                r.m_device.getProductId() == input.getProductId())
++                return true;
 +        }
-+        for (int id : InputDevice.getDeviceIds())
++        return false;
++    }
++    // ------------------------------------------------------------------------
++    /** The number of USB devices of this kind. */
++    private int countDevices(int vendor, int product)
++    {
++        int count = 0;
++        for (UsbDevice device : m_manager.getDeviceList().values())
 +        {
-+            if (isJoystick(InputDevice.getDevice(id)))
++            if (device.getVendorId() == vendor &&
++                device.getProductId() == product)
 +                count++;
 +        }
 +        return count;
 +    }
 +    // ------------------------------------------------------------------------
-+    private static boolean isJoystick(InputDevice device)
++    private static boolean isGamepad(InputDevice device)
 +    {
 +        return device != null && !device.isVirtual() &&
-+            (device.getSources() & InputDevice.SOURCE_JOYSTICK) ==
-+            InputDevice.SOURCE_JOYSTICK;
++            ((device.getSources() & InputDevice.SOURCE_JOYSTICK) ==
++            InputDevice.SOURCE_JOYSTICK ||
++            (device.getSources() & InputDevice.SOURCE_GAMEPAD) ==
++            InputDevice.SOURCE_GAMEPAD);
 +    }
 +    // ------------------------------------------------------------------------
 +    private static String getKey(UsbDevice device)
 +    {
-+        return device.getVendorId() + ":" + device.getProductId();
++        return String.format(Locale.ROOT, "%04x:%04x", device.getVendorId(),
++            device.getProductId());
 +    }
 +    // ------------------------------------------------------------------------
 +    /** True for a HID device which Android reports as a gamepad, unless it is
@@ -510,12 +618,14 @@ index 0000000..aa5f0d2
 +        boolean hid = false;
 +        for (int i = 0; i < device.getInterfaceCount(); i++)
 +            hid |= getInput(device.getInterface(i)) != null;
-+        if (!hid)
++        // Two equal devices are two gamepads with a receiver each
++        if (!hid || countDevices(device.getVendorId(),
++            device.getProductId()) > 1)
 +            return false;
 +        for (int id : InputDevice.getDeviceIds())
 +        {
 +            InputDevice input = InputDevice.getDevice(id);
-+            if (isJoystick(input) &&
++            if (isGamepad(input) &&
 +                input.getVendorId() == device.getVendorId() &&
 +                input.getProductId() == device.getProductId())
 +                return true;
@@ -569,7 +679,10 @@ index 0000000..aa5f0d2
 +        r.m_device = device;
 +        r.m_connection = m_manager.openDevice(device);
 +        if (r.m_connection == null)
++        {
++            m_problem = "can not open " + getKey(device);
 +            return;
++        }
 +        boolean complete = true;
 +        int count = 0;
 +        for (int i = 0; i < device.getInterfaceCount(); i++)
@@ -584,9 +697,7 @@ index 0000000..aa5f0d2
 +                continue;
 +            }
 +            byte[] desc = new byte[4096];
-+            // GET_DESCRIPTOR (report) of this interface
-+            int length = r.m_connection.controlTransfer(0x81, 0x06, 0x2200,
-+                iface.getId(), desc, desc.length, 1000);
++            int length = getReportDescriptor(r.m_connection, iface, desc);
 +            Port port = new Port();
 +            port.m_interface = iface;
 +            port.m_endpoint = endpoint;
@@ -608,6 +719,8 @@ index 0000000..aa5f0d2
 +            for (Port port : r.m_ports)
 +                giveBack(r, port.m_interface);
 +            r.m_connection.close();
++            m_problem = getKey(device) + (complete ? " has " + count :
++                " can not be read");
 +            // Don't ask for this kind of gamepad again
 +            if (complete)
 +                getPrefs().edit().putBoolean(getKey(device), true).apply();
@@ -622,6 +735,34 @@ index 0000000..aa5f0d2
 +        }
 +        m_receivers.put(device.getDeviceName(), r);
 +        startReading(r);
++    }
++    // ------------------------------------------------------------------------
++    /** Returns the length of the descriptor or a value below 1. */
++    private static int getReportDescriptor(UsbDeviceConnection connection,
++                                           UsbInterface iface, byte[] desc)
++    {
++        // Simple receivers may only answer if asked for the exact length
++        int expected = 0;
++        byte[] raw = connection.getRawDescriptors();
++        boolean found = false;
++        for (int i = 0; raw != null && i + 1 < raw.length &&
++            (raw[i] & 0xFF) >= 2; i += raw[i] & 0xFF)
++        {
++            if (raw[i + 1] == 0x04 && i + 3 < raw.length)
++                found = raw[i + 2] == iface.getId() && raw[i + 3] == 0;
++            else if (raw[i + 1] == 0x21 && found && i + 8 < raw.length)
++                expected = (raw[i + 7] & 0xFF) | (raw[i + 8] & 0xFF) << 8;
++        }
++        if (expected < 1 || expected > desc.length)
++            expected = desc.length;
++        int length = 0;
++        for (int i = 0; i < 4 && length < 1; i++)
++        {
++            // GET_DESCRIPTOR (report) of this interface
++            length = connection.controlTransfer(0x81, 0x06, 0x2200,
++                iface.getId(), desc, expected, 1000);
++        }
++        return length;
 +    }
 +    // ------------------------------------------------------------------------
 +    private boolean start(Receiver r)
@@ -826,7 +967,7 @@ index 0000000..aa5f0d2
 +        int[] global = new int[6];
 +        List<int[]> stack = new ArrayList<int[]>();
 +        List<Integer> usages = new ArrayList<Integer>();
-+        int usage_min = 0, usage_max = -1, depth = 0;
++        int usage_min = 0, usage_max = -1, depth = 0, part = 0;
 +        Pad pad = null;
 +        for (int pos = 0; pos < length;)
 +        {
@@ -879,14 +1020,16 @@ index 0000000..aa5f0d2
 +                {
 +                    pad = new Pad();
 +                    pad.m_named = usages.get(0) == 0x10005;
++                    part = 0;
 +                }
++                else if (depth == 1)
++                    part++;
 +                depth++;
 +                break;
 +            case 0xC0:
 +                if (--depth == 0 && pad != null)
 +                {
-+                    if (pad.isValid())
-+                        pads.add(pad);
++                    addPads(pads, pad);
 +                    pad = null;
 +                }
 +                break;
@@ -903,7 +1046,7 @@ index 0000000..aa5f0d2
 +                        usage_min + i - usages.size() <= usage_max ?
 +                        usage_min + i - usages.size() :
 +                        usages.isEmpty() ? 0 : usages.get(usages.size() - 1);
-+                    addField(pad, u, global, bit + i * global[3]);
++                    addField(pad, u, global, bit + i * global[3], part);
 +                }
 +                break;
 +            default: break;
@@ -926,14 +1069,58 @@ index 0000000..aa5f0d2
 +        return pads;
 +    }
 +    // ------------------------------------------------------------------------
-+    private static void addField(Pad pad, int usage, int[] global, int bit)
++    /** Adds the gamepads of an application collection. Usually that is one, but
++     *  there may be one for each report or for each inner collection. */
++    private static void addPads(List<Pad> pads, Pad all)
++    {
++        for (int mode = 0; mode < 3; mode++)
++        {
++            Map<Integer, Pad> parts = new TreeMap<Integer, Pad>();
++            for (Field f : all.m_fields)
++            {
++                int key = mode == 0 ? f.m_report : mode == 1 ? f.m_part : 0;
++                Pad pad = parts.get(key);
++                if (pad == null)
++                {
++                    pad = new Pad();
++                    pad.m_named = all.m_named;
++                    parts.put(key, pad);
++                }
++                assignField(pad, f);
++            }
++            List<Pad> valid = new ArrayList<Pad>();
++            for (Pad pad : parts.values())
++            {
++                if (pad.isValid())
++                    valid.add(pad);
++            }
++            if (valid.size() >= 2 || mode == 2)
++            {
++                pads.addAll(valid);
++                return;
++            }
++        }
++    }
++    // ------------------------------------------------------------------------
++    private static void addField(Pad pad, int usage, int[] global, int bit,
++                                 int part)
 +    {
 +        Field f = new Field();
++        f.m_usage = usage;
++        f.m_part = part;
 +        f.m_min = global[1];
 +        f.m_max = global[2];
 +        f.m_size = global[3];
 +        f.m_report = global[5];
 +        f.m_bit = bit;
++        pad.m_fields.add(f);
++    }
++    // ------------------------------------------------------------------------
++    private static void assignField(Pad pad, Field f)
++    {
++        int usage = f.m_usage;
++        f.m_axis = f.m_button = f.m_dpad = -1;
++        f.m_hat = false;
 +        int max_buttons = pad.m_named ? NAMED_KEYS.length : 12;
 +        if (usage > 0x90000 && usage <= 0x90000 + max_buttons)
 +        {
