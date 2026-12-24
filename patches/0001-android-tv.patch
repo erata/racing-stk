@@ -43,7 +43,7 @@ index 7ebb673..7662887 100644
  #ifeq ($(TARGET_ARCH_ABI), armeabi-v7a)
  #LOCAL_ARM_NEON     := false
 diff --git a/android/make.sh b/android/make.sh
-index a74b25d..907e049 100755
+index a74b25d..2d44185 100755
 --- a/android/make.sh
 +++ b/android/make.sh
 @@ -27,10 +27,10 @@ if [ -z "$STK_NDK_VERSION" ]; then
@@ -61,7 +61,7 @@ index a74b25d..907e049 100755
  export APP_ICON_RELEASE="$DIRNAME/icon.png"
  export APP_ICON_ADAPTIVE_BG_RELEASE="$DIRNAME/icon_adaptive_bg.png"
  export APP_ICON_ADAPTIVE_FG_RELEASE="$DIRNAME/icon_adaptive_fg.png"
-@@ -376,22 +376,22 @@ echo "    <background android:drawable=\"@drawable/icon_bg\" />"       >> "$ADAP
+@@ -376,24 +376,27 @@ echo "    <background android:drawable=\"@drawable/icon_bg\" />"       >> "$ADAP
  echo "    <foreground android:drawable=\"@drawable/icon_fg\" />"       >> "$ADAPTIVE_ICON_FILE"
  echo "</adaptive-icon>"                                                >> "$ADAPTIVE_ICON_FILE"
  
@@ -89,8 +89,28 @@ index a74b25d..907e049 100755
 +sed -i "s/import org\.[a-z]*\.stk.*/import $PACKAGE_NAME.STKEditText;/g" \
         "$DIRNAME/src/main/java/SuperTuxKartActivity.java"
  
++sed -i "s/package org\.[a-z]*\.stk.*/package $PACKAGE_NAME;/g" \
++       "$DIRNAME/src/main/java/UsbGamepads.java"
++
  cp -f "$DIRNAME/../lib/sdl2/android-project/app/src/main/java/org/libsdl/app/HIDDevice.java" \
-@@ -451,25 +451,8 @@ export ANDROID_HOME="$SDK_PATH"
+        "$DIRNAME/src/main/java/"
+ cp -f "$DIRNAME/../lib/sdl2/android-project/app/src/main/java/org/libsdl/app/HIDDeviceBLESteamController.java" \
+@@ -408,6 +411,14 @@ cp -f "$DIRNAME/../lib/sdl2/android-project/app/src/main/java/org/libsdl/app/SDL
+        "$DIRNAME/src/main/java/"
+ cp -f "$DIRNAME/../lib/sdl2/android-project/app/src/main/java/org/libsdl/app/SDLControllerManager.java" \
+        "$DIRNAME/src/main/java/"
++# Android merges two gamepads with the same serial number into one input device,
++# which then has every axis twice. The ranges are sorted, skip the duplicates.
++sed -i "s/if ((range.getSource() & InputDevice.SOURCE_CLASS_JOYSTICK) != 0) {/if ((range.getSource() \& InputDevice.SOURCE_CLASS_JOYSTICK) != 0 \&\& (ranges.indexOf(range) == 0 || ranges.get(ranges.indexOf(range) - 1).getAxis() != range.getAxis())) {/" \
++       "$DIRNAME/src/main/java/SDLControllerManager.java"
++if ! grep -q "ranges.indexOf" "$DIRNAME/src/main/java/SDLControllerManager.java"; then
++    echo "Failed to patch SDLControllerManager.java"
++    exit 1
++fi
+ cp -f "$DIRNAME/../lib/sdl2/android-project/app/src/main/java/org/libsdl/app/SDL.java" \
+        "$DIRNAME/src/main/java/"
+ cp -f "$DIRNAME/../lib/sdl2/android-project/app/src/main/java/org/libsdl/app/SDLSurface.java" \
+@@ -451,25 +462,8 @@ export ANDROID_HOME="$SDK_PATH"
            -Pcompile_arch="$COMPILE_ARCH"                 \
            -Pcpu_core="$CPU_CORE"                         \
            -Ppackage_name="$PACKAGE_NAME"                 \
@@ -141,6 +161,845 @@ index 92c3f7d..a64b3d4 100755
          if [ ! -f "$DIRNAME/deps-$ARCH_OPTION/libadrenotools.stamp" ]; then
              echo "Compiling $ARCH_OPTION libadrenotools"
              mkdir -p "$DIRNAME/deps-$ARCH_OPTION/libadrenotools"
+diff --git a/android/src/main/java/SuperTuxKartActivity.java b/android/src/main/java/SuperTuxKartActivity.java
+index 189b24c..79c1e0f 100644
+--- a/android/src/main/java/SuperTuxKartActivity.java
++++ b/android/src/main/java/SuperTuxKartActivity.java
+@@ -86,6 +86,32 @@ public class SuperTuxKartActivity extends SDLActivity
+     // ------------------------------------------------------------------------
+     private native static void pauseRenderingJNI();
+     // ------------------------------------------------------------------------
++    /** Lets the kernel use an interface of an USB device again. */
++    native static void reattachUsb(int fd, int interface_id);
++    // ------------------------------------------------------------------------
++    private UsbGamepads m_usb_gamepads;
++    // ------------------------------------------------------------------------
++    /** Called by the kart selection screen of a splitscreen game. */
++    public void searchUsbGamepads()
++    {
++        if (m_usb_gamepads != null)
++            m_usb_gamepads.search();
++    }
++    // ------------------------------------------------------------------------
++    @Override
++    public void onResume()
++    {
++        super.onResume();
++        m_usb_gamepads.onResume();
++    }
++    // ------------------------------------------------------------------------
++    @Override
++    public void onDestroy()
++    {
++        m_usb_gamepads.onDestroy();
++        super.onDestroy();
++    }
++    // ------------------------------------------------------------------------
+     private void showExtractProgressPrivate()
+     {
+         WindowManager wm =
+@@ -191,6 +217,7 @@ public class SuperTuxKartActivity extends SDLActivity
+     public void onCreate(Bundle instance)
+     {
+         super.onCreate(instance);
++        m_usb_gamepads = new UsbGamepads(this);
+         m_keyboard_height = new AtomicInteger();
+         m_moved_height = new AtomicInteger();
+         m_progress_dialog = null;
+@@ -283,6 +310,7 @@ public class SuperTuxKartActivity extends SDLActivity
+     @Override
+     public void onPause()
+     {
++        m_usb_gamepads.onPause();
+         super.onPause();
+         hideKeyboardNative(false/*clear_text*/);
+         if (SDLActivity.mSDLThread != null)
+diff --git a/android/src/main/java/UsbGamepads.java b/android/src/main/java/UsbGamepads.java
+new file mode 100644
+index 0000000..aa5f0d2
+--- /dev/null
++++ b/android/src/main/java/UsbGamepads.java
+@@ -0,0 +1,754 @@
++package org.supertuxkart.stk_dbg;
++
++import org.libsdl.app.SDLControllerManager;
++
++import android.app.Activity;
++import android.app.PendingIntent;
++import android.content.BroadcastReceiver;
++import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
++import android.content.SharedPreferences;
++import android.hardware.usb.UsbConstants;
++import android.hardware.usb.UsbDevice;
++import android.hardware.usb.UsbDeviceConnection;
++import android.hardware.usb.UsbEndpoint;
++import android.hardware.usb.UsbInterface;
++import android.hardware.usb.UsbManager;
++import android.os.Build;
++import android.os.Handler;
++import android.os.HandlerThread;
++import android.os.SystemClock;
++import android.util.Log;
++import android.view.InputDevice;
++import android.view.KeyEvent;
++
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.Iterator;
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
++import java.util.concurrent.CountDownLatch;
++import java.util.concurrent.TimeUnit;
++
++/** Many 2.4G receivers serve two gamepads with a single USB device. Android
++ *  often reports such a receiver as one gamepad, so two players can not be told
++ *  apart. This class reads the receiver directly and adds one SDL joystick for
++ *  each gamepad. It is only used if a splitscreen game is started while Android
++ *  knows less than two gamepads. The receiver is given back to Android whenever
++ *  the game is paused or closed. */
++class UsbGamepads extends BroadcastReceiver
++{
++    private static final String TAG = "UsbGamepads";
++    private static final String ACTION_PERMISSION =
++        "org.tvracing.stk.USB_PERMISSION";
++    private static final String PREFS = "usb_gamepads";
++    /** Android uses small numbers for its own input devices. */
++    private static final int FIRST_ID = 1000000;
++
++    /** One value of a HID input report. */
++    static class Field
++    {
++        int m_report, m_bit, m_size, m_min, m_max;
++        int m_axis = -1, m_button = -1, m_dpad = -1;
++        boolean m_hat;
++        // --------------------------------------------------------------------
++        int get(byte[] data, int offset, int length)
++        {
++            int value = 0;
++            for (int i = 0; i < m_size; i++)
++            {
++                int bit = offset * 8 + m_bit + i;
++                if (bit / 8 >= length)
++                    return Integer.MIN_VALUE;
++                if ((data[bit / 8] >> (bit % 8) & 1) != 0)
++                    value |= 1 << i;
++            }
++            if (m_min < 0 && m_size < 32 && (value >> (m_size - 1) & 1) != 0)
++                value -= 1 << m_size;
++            return value;
++        }
++    }
++    // ------------------------------------------------------------------------
++    static class Pad
++    {
++        int m_id, m_buttons;
++        /** Usage "gamepad" (android names the buttons) or "joystick". */
++        boolean m_named;
++        final List<Field> m_fields = new ArrayList<Field>();
++        final List<Integer> m_axes = new ArrayList<Integer>();
++        boolean m_has_hat;
++        int m_pressed, m_hat_x, m_hat_y;
++        float[] m_values;
++        boolean[] m_centered;
++        // --------------------------------------------------------------------
++        boolean isValid()
++        {
++            return m_buttons >= 4 && m_axes.contains(0x30) &&
++                m_axes.contains(0x31);
++        }
++    }
++    // ------------------------------------------------------------------------
++    static class Port
++    {
++        UsbInterface m_interface;
++        UsbEndpoint m_endpoint;
++        boolean m_has_report_id;
++        /** Size of the longest report in bytes. */
++        int m_report_size;
++        List<Pad> m_pads;
++        Thread m_thread;
++    }
++    // ------------------------------------------------------------------------
++    static class Receiver
++    {
++        UsbDevice m_device;
++        UsbDeviceConnection m_connection;
++        volatile boolean m_running;
++        final List<Port> m_ports = new ArrayList<Port>();
++    }
++
++    private static final int[] NAMED_KEYS =
++    {
++        KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B,
++        KeyEvent.KEYCODE_BUTTON_C, KeyEvent.KEYCODE_BUTTON_X,
++        KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_BUTTON_Z,
++        KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1,
++        KeyEvent.KEYCODE_BUTTON_L2, KeyEvent.KEYCODE_BUTTON_R2,
++        KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BUTTON_START,
++        KeyEvent.KEYCODE_BUTTON_MODE, KeyEvent.KEYCODE_BUTTON_THUMBL,
++        KeyEvent.KEYCODE_BUTTON_THUMBR
++    };
++    /** The SDL button of each key above, see SDLControllerManager. */
++    private static final int[] NAMED_BITS =
++        { 0, 1, 17, 2, 3, 18, 9, 10, 15, 16, 4, 6, 5, 7, 8 };
++
++    private final Activity m_activity;
++    private final UsbManager m_manager;
++    private final Handler m_handler;
++    private final HandlerThread m_worker;
++    private final Map<String, Receiver> m_receivers =
++        new HashMap<String, Receiver>();
++    private final Set<String> m_asked = new HashSet<String>();
++    private boolean m_resumed, m_wanted;
++    private int m_next_id = FIRST_ID;
++    // ------------------------------------------------------------------------
++    UsbGamepads(Activity activity)
++    {
++        m_activity = activity;
++        m_manager = (UsbManager)activity.getSystemService(Context.USB_SERVICE);
++        m_worker = new HandlerThread(TAG);
++        m_worker.start();
++        m_handler = new Handler(m_worker.getLooper());
++        IntentFilter filter = new IntentFilter(ACTION_PERMISSION);
++        filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
++        if (Build.VERSION.SDK_INT >= 33)
++        {
++            activity.registerReceiver(this, filter, null, m_handler,
++                Context.RECEIVER_NOT_EXPORTED);
++        }
++        else
++            activity.registerReceiver(this, filter, null, m_handler);
++    }
++    // ------------------------------------------------------------------------
++    void onDestroy()
++    {
++        m_activity.unregisterReceiver(this);
++        m_worker.quitSafely();
++    }
++    // ------------------------------------------------------------------------
++    void onResume()
++    {
++        m_handler.post(new Runnable()
++        {
++            @Override
++            public void run()
++            {
++                m_resumed = true;
++                openAll();
++            }
++        });
++    }
++    // ------------------------------------------------------------------------
++    /** Waits until Android has got the receivers back, because the process may
++     *  be killed at any time afterwards. */
++    void onPause()
++    {
++        final CountDownLatch done = new CountDownLatch(1);
++        m_handler.post(new Runnable()
++        {
++            @Override
++            public void run()
++            {
++                m_resumed = false;
++                for (Receiver r : m_receivers.values())
++                    stop(r);
++                done.countDown();
++            }
++        });
++        try
++        {
++            done.await(3, TimeUnit.SECONDS);
++        }
++        catch (InterruptedException e) {}
++    }
++    // ------------------------------------------------------------------------
++    /** Called when a splitscreen game is set up. */
++    void search()
++    {
++        m_handler.post(new Runnable()
++        {
++            @Override
++            public void run()
++            {
++                if (m_manager == null || countGamepads() >= 2)
++                    return;
++                m_wanted = true;
++                openAll();
++                for (UsbDevice device : m_manager.getDeviceList().values())
++                {
++                    if (isCandidate(device) &&
++                        !m_manager.hasPermission(device) &&
++                        m_asked.add(device.getDeviceName()))
++                    {
++                        Log.i(TAG, "Asking for " + device.getDeviceName());
++                        Intent intent = new Intent(ACTION_PERMISSION);
++                        intent.setPackage(m_activity.getPackageName());
++                        // The system adds the result to this intent
++                        int flags = Build.VERSION.SDK_INT >= 31 ?
++                            PendingIntent.FLAG_MUTABLE : 0;
++                        m_manager.requestPermission(device, PendingIntent
++                            .getBroadcast(m_activity, 0, intent, flags));
++                        return;
++                    }
++                }
++            }
++        });
++    }
++    // ------------------------------------------------------------------------
++    @Override
++    public void onReceive(Context context, Intent intent)
++    {
++        // Runs in the worker thread
++        if (ACTION_PERMISSION.equals(intent.getAction()))
++        {
++            // Ask again the next time if it was refused by mistake
++            m_asked.clear();
++            openAll();
++            return;
++        }
++        UsbDevice device =
++            (UsbDevice)intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
++        if (device == null)
++            return;
++        m_asked.remove(device.getDeviceName());
++        Receiver r = m_receivers.remove(device.getDeviceName());
++        if (r != null)
++            remove(r);
++    }
++    // ------------------------------------------------------------------------
++    /** The number of gamepads which can be told apart. */
++    private int countGamepads()
++    {
++        int count = 0;
++        for (Receiver r : m_receivers.values())
++        {
++            for (Port port : r.m_ports)
++                count += port.m_pads.size();
++        }
++        for (int id : InputDevice.getDeviceIds())
++        {
++            if (isJoystick(InputDevice.getDevice(id)))
++                count++;
++        }
++        return count;
++    }
++    // ------------------------------------------------------------------------
++    private static boolean isJoystick(InputDevice device)
++    {
++        return device != null && !device.isVirtual() &&
++            (device.getSources() & InputDevice.SOURCE_JOYSTICK) ==
++            InputDevice.SOURCE_JOYSTICK;
++    }
++    // ------------------------------------------------------------------------
++    private static String getKey(UsbDevice device)
++    {
++        return device.getVendorId() + ":" + device.getProductId();
++    }
++    // ------------------------------------------------------------------------
++    /** True for a HID device which Android reports as a gamepad, unless it is
++     *  known to serve one gamepad only. */
++    private boolean isCandidate(UsbDevice device)
++    {
++        if (m_receivers.containsKey(device.getDeviceName()) ||
++            getPrefs().getBoolean(getKey(device), false))
++            return false;
++        boolean hid = false;
++        for (int i = 0; i < device.getInterfaceCount(); i++)
++            hid |= getInput(device.getInterface(i)) != null;
++        if (!hid)
++            return false;
++        for (int id : InputDevice.getDeviceIds())
++        {
++            InputDevice input = InputDevice.getDevice(id);
++            if (isJoystick(input) &&
++                input.getVendorId() == device.getVendorId() &&
++                input.getProductId() == device.getProductId())
++                return true;
++        }
++        return false;
++    }
++    // ------------------------------------------------------------------------
++    private SharedPreferences getPrefs()
++    {
++        return m_activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
++    }
++    // ------------------------------------------------------------------------
++    private static UsbEndpoint getInput(UsbInterface iface)
++    {
++        if (iface.getInterfaceClass() != UsbConstants.USB_CLASS_HID)
++            return null;
++        for (int i = 0; i < iface.getEndpointCount(); i++)
++        {
++            UsbEndpoint e = iface.getEndpoint(i);
++            if (e.getDirection() == UsbConstants.USB_DIR_IN &&
++                e.getType() == UsbConstants.USB_ENDPOINT_XFER_INT)
++                return e;
++        }
++        return null;
++    }
++    // ------------------------------------------------------------------------
++    private void openAll()
++    {
++        if (!m_resumed || !m_wanted || m_manager == null)
++            return;
++        for (Iterator<Receiver> it = m_receivers.values().iterator();
++            it.hasNext();)
++        {
++            Receiver r = it.next();
++            if (!r.m_running && !start(r))
++            {
++                it.remove();
++                remove(r);
++            }
++        }
++        for (UsbDevice device : m_manager.getDeviceList().values())
++        {
++            if (isCandidate(device) && m_manager.hasPermission(device))
++                open(device);
++        }
++    }
++    // ------------------------------------------------------------------------
++    private void open(UsbDevice device)
++    {
++        Receiver r = new Receiver();
++        r.m_device = device;
++        r.m_connection = m_manager.openDevice(device);
++        if (r.m_connection == null)
++            return;
++        boolean complete = true;
++        int count = 0;
++        for (int i = 0; i < device.getInterfaceCount(); i++)
++        {
++            UsbInterface iface = device.getInterface(i);
++            UsbEndpoint endpoint = getInput(iface);
++            if (endpoint == null)
++                continue;
++            if (!r.m_connection.claimInterface(iface, true/*force*/))
++            {
++                complete = false;
++                continue;
++            }
++            byte[] desc = new byte[4096];
++            // GET_DESCRIPTOR (report) of this interface
++            int length = r.m_connection.controlTransfer(0x81, 0x06, 0x2200,
++                iface.getId(), desc, desc.length, 1000);
++            Port port = new Port();
++            port.m_interface = iface;
++            port.m_endpoint = endpoint;
++            if (length > 0)
++                port.m_pads = parse(desc, length, port);
++            else
++                complete = false;
++            if (length > 0 && !port.m_pads.isEmpty())
++            {
++                r.m_ports.add(port);
++                count += port.m_pads.size();
++            }
++            else
++                giveBack(r, iface);
++        }
++        Log.i(TAG, device.getDeviceName() + " has " + count + " gamepad(s).");
++        if (count < 2)
++        {
++            for (Port port : r.m_ports)
++                giveBack(r, port.m_interface);
++            r.m_connection.close();
++            // Don't ask for this kind of gamepad again
++            if (complete)
++                getPrefs().edit().putBoolean(getKey(device), true).apply();
++            return;
++        }
++        String name = device.getProductName();
++        name = (name == null ? "USB Gamepad" : name.trim()) + " (2 players)";
++        for (Port port : r.m_ports)
++        {
++            for (Pad pad : port.m_pads)
++                add(pad, device, name);
++        }
++        m_receivers.put(device.getDeviceName(), r);
++        startReading(r);
++    }
++    // ------------------------------------------------------------------------
++    private boolean start(Receiver r)
++    {
++        r.m_connection = m_manager.hasPermission(r.m_device) ?
++            m_manager.openDevice(r.m_device) : null;
++        if (r.m_connection == null)
++            return false;
++        for (Port port : r.m_ports)
++        {
++            if (!r.m_connection.claimInterface(port.m_interface, true))
++            {
++                stop(r);
++                return false;
++            }
++        }
++        startReading(r);
++        return true;
++    }
++    // ------------------------------------------------------------------------
++    private void startReading(final Receiver r)
++    {
++        r.m_running = true;
++        for (final Port port : r.m_ports)
++        {
++            port.m_thread = new Thread(TAG)
++            {
++                @Override
++                public void run() { read(r, port); }
++            };
++            port.m_thread.start();
++        }
++    }
++    // ------------------------------------------------------------------------
++    /** Stops reading, releases all buttons and lets Android use the receiver
++     *  again. */
++    private void stop(Receiver r)
++    {
++        r.m_running = false;
++        if (r.m_connection == null)
++            return;
++        for (Port port : r.m_ports)
++        {
++            if (port.m_thread != null)
++            {
++                try
++                {
++                    port.m_thread.join(1000);
++                }
++                catch (InterruptedException e) {}
++                port.m_thread = null;
++            }
++            for (Pad pad : port.m_pads)
++                update(pad, 0, 0, 0, new float[pad.m_axes.size()]);
++            giveBack(r, port.m_interface);
++        }
++        r.m_connection.close();
++        r.m_connection = null;
++    }
++    // ------------------------------------------------------------------------
++    private void giveBack(Receiver r, UsbInterface iface)
++    {
++        r.m_connection.releaseInterface(iface);
++        SuperTuxKartActivity.reattachUsb(r.m_connection.getFileDescriptor(),
++            iface.getId());
++    }
++    // ------------------------------------------------------------------------
++    private void remove(Receiver r)
++    {
++        stop(r);
++        for (Port port : r.m_ports)
++        {
++            for (Pad pad : port.m_pads)
++                SDLControllerManager.nativeRemoveJoystick(pad.m_id);
++        }
++    }
++    // ------------------------------------------------------------------------
++    private void add(Pad pad, UsbDevice device, String name)
++    {
++        pad.m_id = m_next_id++;
++        pad.m_values = new float[pad.m_axes.size()];
++        pad.m_centered = new boolean[pad.m_axes.size()];
++        int mask = 0;
++        for (int i = 0; i < pad.m_buttons; i++)
++            mask |= 1 << (pad.m_named ? NAMED_BITS[i] : 20 + i);
++        SDLControllerManager.nativeAddJoystick(pad.m_id, name, name,
++            device.getVendorId(), device.getProductId(), false, mask,
++            pad.m_axes.size(), 0x0003, pad.m_has_hat ? 1 : 0, 0);
++    }
++    // ------------------------------------------------------------------------
++    private void read(Receiver r, Port port)
++    {
++        // A transfer ends with a packet shorter than the maximum or when the
++        // buffer is full, so a larger buffer would delay or lose the reports
++        byte[] data = new byte[Math.max(port.m_report_size,
++            port.m_endpoint.getMaxPacketSize())];
++        while (r.m_running)
++        {
++            long start = SystemClock.uptimeMillis();
++            int length = r.m_connection.bulkTransfer(port.m_endpoint, data,
++                data.length, 200);
++            if (length > 0)
++                handleReport(port, data, length);
++            else if (SystemClock.uptimeMillis() - start < 50)
++                SystemClock.sleep(50); // Unplugged, removed by onReceive
++        }
++    }
++    // ------------------------------------------------------------------------
++    private void handleReport(Port port, byte[] data, int length)
++    {
++        int id = port.m_has_report_id ? data[0] & 0xFF : 0;
++        int offset = port.m_has_report_id ? 1 : 0;
++        for (Pad pad : port.m_pads)
++        {
++            boolean found = false;
++            int pressed = pad.m_pressed, x = 0, y = 0;
++            float[] axes = pad.m_values.clone();
++            for (Field f : pad.m_fields)
++            {
++                if (f.m_report != id)
++                    continue;
++                int value = f.get(data, offset, length);
++                if (value == Integer.MIN_VALUE)
++                    continue;
++                found = true;
++                if (f.m_button >= 0)
++                {
++                    int bit = 1 << f.m_button;
++                    pressed = value != 0 ? pressed | bit : pressed & ~bit;
++                }
++                else if (f.m_axis >= 0)
++                {
++                    float v = 2.0f * (value - f.m_min) /
++                        (float)(f.m_max - f.m_min) - 1.0f;
++                    v = Math.max(-1.0f, Math.min(1.0f, v));
++                    // The center of 0..255 is not exactly 0
++                    axes[f.m_axis] = Math.abs(v) < 0.02f ? 0.0f : v;
++                }
++                else if (f.m_hat && value >= f.m_min && value <= f.m_max)
++                {
++                    // Clockwise, starting with up
++                    int dir = value - f.m_min;
++                    if (f.m_max - f.m_min == 3)
++                        dir *= 2;
++                    x = dir >= 1 && dir <= 3 ? 1 : dir >= 5 && dir <= 7 ? -1 : 0;
++                    y = dir == 7 || dir <= 1 ? -1 : dir >= 3 && dir <= 5 ? 1 : 0;
++                }
++                else if (f.m_dpad >= 0 && value != 0)
++                {
++                    // Up, down, right, left
++                    if (f.m_dpad < 2)
++                        y = f.m_dpad == 0 ? -1 : 1;
++                    else
++                        x = f.m_dpad == 2 ? 1 : -1;
++                }
++            }
++            if (found)
++                update(pad, pressed, x, y, axes);
++        }
++    }
++    // ------------------------------------------------------------------------
++    /** Tells SDL what has changed. */
++    private void update(Pad pad, int pressed, int x, int y, float[] axes)
++    {
++        for (int i = 0; i < axes.length; i++)
++        {
++            if (axes[i] == pad.m_values[i])
++                continue;
++            // SDL takes the first value it gets as the center of the axis
++            if (!pad.m_centered[i])
++                SDLControllerManager.onNativeJoy(pad.m_id, i, 0.0f);
++            pad.m_centered[i] = true;
++            SDLControllerManager.onNativeJoy(pad.m_id, i, axes[i]);
++        }
++        pad.m_values = axes;
++        if (x != pad.m_hat_x || y != pad.m_hat_y)
++            SDLControllerManager.onNativeHat(pad.m_id, 0, x, y);
++        pad.m_hat_x = x;
++        pad.m_hat_y = y;
++        for (int i = 0; i < pad.m_buttons; i++)
++        {
++            int bit = 1 << i;
++            if ((pressed & bit) == (pad.m_pressed & bit))
++                continue;
++            int key = pad.m_named ?
++                NAMED_KEYS[i] : KeyEvent.KEYCODE_BUTTON_1 + i;
++            if ((pressed & bit) != 0)
++                SDLControllerManager.onNativePadDown(pad.m_id, key, 0, 0);
++            else
++                SDLControllerManager.onNativePadUp(pad.m_id, key, 0);
++        }
++        pad.m_pressed = pressed;
++    }
++    // ------------------------------------------------------------------------
++    /** Reads a HID report descriptor (Device Class Definition for HID 1.11,
++     *  chapter 6.2.2) and returns the gamepads in it. */
++    static List<Pad> parse(byte[] d, int length, Port port)
++    {
++        List<Pad> pads = new ArrayList<Pad>();
++        Map<Integer, Integer> bits = new HashMap<Integer, Integer>();
++        // Usage page, logical min, logical max, size, count, report id
++        int[] global = new int[6];
++        List<int[]> stack = new ArrayList<int[]>();
++        List<Integer> usages = new ArrayList<Integer>();
++        int usage_min = 0, usage_max = -1, depth = 0;
++        Pad pad = null;
++        for (int pos = 0; pos < length;)
++        {
++            int head = d[pos++] & 0xFF;
++            if (head == 0xFE)
++            {
++                // Long item
++                if (pos >= length)
++                    break;
++                pos += 2 + (d[pos] & 0xFF);
++                continue;
++            }
++            int size = (head & 3) == 3 ? 4 : head & 3;
++            if (pos + size > length)
++                break;
++            int value = 0;
++            for (int i = 0; i < size; i++)
++                value |= (d[pos + i] & 0xFF) << (8 * i);
++            int signed = size == 1 ? (byte)value :
++                size == 2 ? (short)value : value;
++            pos += size;
++            // Usages without page belong to the current page
++            int usage = size == 4 ? value : global[0] << 16 | value;
++            switch (head & 0xFC)
++            {
++            case 0x04: global[0] = value; break;
++            case 0x14: global[1] = signed; break;
++            case 0x24:
++                // Often written as 25 FF for 255
++                global[2] = signed < global[1] ? value : signed;
++                break;
++            case 0x74: global[3] = value; break;
++            case 0x94: global[4] = value; break;
++            case 0x84:
++                global[5] = value;
++                port.m_has_report_id = true;
++                break;
++            case 0xA4: stack.add(global.clone()); break;
++            case 0xB4:
++                if (!stack.isEmpty())
++                    global = stack.remove(stack.size() - 1);
++                break;
++            case 0x08: usages.add(usage); break;
++            case 0x18: usage_min = usage; break;
++            case 0x28: usage_max = usage; break;
++            case 0xA0:
++                // Application collection: joystick or gamepad
++                if (depth == 0 && value == 1 && !usages.isEmpty() &&
++                    (usages.get(0) == 0x10004 || usages.get(0) == 0x10005))
++                {
++                    pad = new Pad();
++                    pad.m_named = usages.get(0) == 0x10005;
++                }
++                depth++;
++                break;
++            case 0xC0:
++                if (--depth == 0 && pad != null)
++                {
++                    if (pad.isValid())
++                        pads.add(pad);
++                    pad = null;
++                }
++                break;
++            case 0x80:
++                int bit = bits.containsKey(global[5]) ? bits.get(global[5]) : 0;
++                bits.put(global[5], bit + global[3] * global[4]);
++                // Skip constants, arrays and strange sizes
++                if (pad == null || (value & 3) != 2 || global[3] < 1 ||
++                    global[3] > 32)
++                    break;
++                for (int i = 0; i < global[4]; i++)
++                {
++                    int u = i < usages.size() ? usages.get(i) :
++                        usage_min + i - usages.size() <= usage_max ?
++                        usage_min + i - usages.size() :
++                        usages.isEmpty() ? 0 : usages.get(usages.size() - 1);
++                    addField(pad, u, global, bit + i * global[3]);
++                }
++                break;
++            default: break;
++            }
++            // Local items are only valid until the next main item
++            if ((head & 0x0C) == 0)
++            {
++                usages.clear();
++                usage_min = 0;
++                usage_max = -1;
++            }
++        }
++        for (int count : bits.values())
++        {
++            port.m_report_size = Math.max(port.m_report_size,
++                (count + 7) / 8 + (port.m_has_report_id ? 1 : 0));
++        }
++        for (Pad p : pads)
++            sortAxes(p);
++        return pads;
++    }
++    // ------------------------------------------------------------------------
++    private static void addField(Pad pad, int usage, int[] global, int bit)
++    {
++        Field f = new Field();
++        f.m_min = global[1];
++        f.m_max = global[2];
++        f.m_size = global[3];
++        f.m_report = global[5];
++        f.m_bit = bit;
++        int max_buttons = pad.m_named ? NAMED_KEYS.length : 12;
++        if (usage > 0x90000 && usage <= 0x90000 + max_buttons)
++        {
++            f.m_button = usage - 0x90001;
++            pad.m_buttons = Math.max(pad.m_buttons, f.m_button + 1);
++        }
++        else if (usage >= 0x10030 && usage <= 0x10035 && f.m_max > f.m_min)
++        {
++            // Some descriptors contain an unused second copy of an axis
++            if (pad.m_axes.contains(usage & 0xFF))
++                return;
++            f.m_axis = usage & 0xFF;
++            pad.m_axes.add(f.m_axis);
++        }
++        else if (usage == 0x10039)
++        {
++            f.m_hat = true;
++            pad.m_has_hat = true;
++        }
++        else if (usage >= 0x10090 && usage <= 0x10093)
++        {
++            f.m_dpad = usage - 0x10090;
++            pad.m_has_hat = true;
++        }
++        else
++            return;
++        pad.m_fields.add(f);
++    }
++    // ------------------------------------------------------------------------
++    /** The game expects X and Y as the first two axes. */
++    private static void sortAxes(Pad pad)
++    {
++        java.util.Collections.sort(pad.m_axes);
++        for (Field f : pad.m_fields)
++        {
++            if (f.m_axis >= 0)
++                f.m_axis = pad.m_axes.indexOf(f.m_axis);
++        }
++    }
++}
+diff --git a/data/gui/screens/arenas.stkgui b/data/gui/screens/arenas.stkgui
+index d944626..cd9b04c 100644
+--- a/data/gui/screens/arenas.stkgui
++++ b/data/gui/screens/arenas.stkgui
+@@ -9,7 +9,7 @@
+         <div width="fit" height="100%" layout="horizontal-row" align="center">
+             <checkbox id="favorite" align="center"/>
+             <spacer width="5%" height="100%" />
+-            <tiny-header width="fit" height="100%" I18N="Section in arena tracks selection screen" text="Edit favorite arenas"/>
++            <tiny-header id="favorite-text" width="fit" height="100%" I18N="Section in arena tracks selection screen" text="Edit favorite arenas"/>
+         </div>
+     </div>
+ 
+diff --git a/data/gui/screens/karts.stkgui b/data/gui/screens/karts.stkgui
+index bffad55..be99c42 100644
+--- a/data/gui/screens/karts.stkgui
++++ b/data/gui/screens/karts.stkgui
+@@ -24,7 +24,7 @@
+                     <spacer width="2%"/>
+                     <checkbox id="favorite"/>
+                     <spacer width="1%"/>
+-                    <label proportion="31" height="100%" I18N="In the track and grand prix selection screen" text="Edit favorite karts"/>
++                    <label id="favorite-text" proportion="31" height="100%" I18N="In the track and grand prix selection screen" text="Edit favorite karts"/>
+                 </div>
+                 <spacer height="3%"/>
+                 <div width="100%" proportion="1" layout="horizontal-row" align="center">
 diff --git a/data/gui/screens/main_menu.stkgui b/data/gui/screens/main_menu.stkgui
 index b64b012..c977c94 100644
 --- a/data/gui/screens/main_menu.stkgui
@@ -198,6 +1057,19 @@ index b64b012..c977c94 100644
                      <icon-button id="about" width="64" height="64" icon="gui/icons/main_about.png"
                                  I18N="In the main screen" text="About" label_location="hover"/>
                      <icon-button id="quit" width="64" height="64" icon="gui/icons/main_quit.png"
+diff --git a/data/gui/screens/tracks_and_gp.stkgui b/data/gui/screens/tracks_and_gp.stkgui
+index b298f05..a279a75 100644
+--- a/data/gui/screens/tracks_and_gp.stkgui
++++ b/data/gui/screens/tracks_and_gp.stkgui
+@@ -26,7 +26,7 @@
+ 
+                     <checkbox id="favorite" align="center"/>
+                     <spacer width="1%"/>
+-                    <tiny-header width="36%" height="100%" I18N="In the track and grand prix selection screen" text="Edit favorite tracks"/>
++                    <tiny-header id="favorite-text" width="36%" height="100%" I18N="In the track and grand prix selection screen" text="Edit favorite tracks"/>
+                 </div>
+             </div>
+ 
 diff --git a/lib/graphics_engine/src/ge_vulkan_features.cpp b/lib/graphics_engine/src/ge_vulkan_features.cpp
 index 1e0fea2..6cab775 100644
 --- a/lib/graphics_engine/src/ge_vulkan_features.cpp
@@ -537,6 +1409,40 @@ index 99cff96..aed90ae 100644
          }
  
      }
+diff --git a/src/io/assets_android.cpp b/src/io/assets_android.cpp
+index 3a30409..c6aebb3 100644
+--- a/src/io/assets_android.cpp
++++ b/src/io/assets_android.cpp
+@@ -30,6 +30,10 @@
+ #include <jni.h>
+ #endif
+ 
++// Increase the number whenever a file in data/ or the assets is changed, so that
++// the files are extracted again when the app is updated.
++static const char* const ASSETS_MARKER = "/.tvracing-assets-2";
++
+ //-----------------------------------------------------------------------------
+ /** Assets Android constructor
+  */
+@@ -200,6 +204,10 @@ void AssetsAndroid::init()
+                    "data directory");
+     }
+ 
++    // TV Racing changes data files without a new version of STK
++    if (!m_file_manager->fileExists(m_stk_dir + ASSETS_MARKER))
++        needs_extract_data = true;
++
+     // Check if assets were extracted properly
+     if (!m_file_manager->fileExists(m_stk_dir + "/.extracted") &&
+         !needs_extract_data)
+@@ -325,6 +333,7 @@ void AssetsAndroid::extractData()
+     if (success)
+     {
+         touchFile(m_stk_dir + "/.extracted");
++        touchFile(m_stk_dir + ASSETS_MARKER);
+         // Dismiss android dialog
+         setProgressBar(100);
+     }
 diff --git a/src/main.cpp b/src/main.cpp
 index 5bd1979..ab321a6 100644
 --- a/src/main.cpp
@@ -553,10 +1459,62 @@ index 5bd1979..ab321a6 100644
                  // doesn't have
                  android_tv = SDL_IsAndroidTV();
 diff --git a/src/main_android.cpp b/src/main_android.cpp
-index 7f378c5..4969e34 100644
+index 7f378c5..f098029 100644
 --- a/src/main_android.cpp
 +++ b/src/main_android.cpp
-@@ -119,8 +119,13 @@ void override_default_params_for_mobile()
+@@ -27,8 +27,41 @@
+ #include "SDL_stdinc.h"
+ #include "SDL_system.h"
+ #include <jni.h>
++#include <cerrno>
++#include <linux/usbdevice_fs.h>
++#include <sys/ioctl.h>
+ std::string g_android_main_user_agent;
+ 
++// ----------------------------------------------------------------------------
++/** Android can detach the kernel driver of an USB interface, but it has no
++ *  function to attach it again. */
++extern "C" JNIEXPORT void JNICALL reattachUsb(JNIEnv* env, jclass cls,
++                                              jint fd, jint interface_id)
++{
++    usbdevfs_ioctl command = {};
++    command.ifno = interface_id;
++    command.ioctl_code = USBDEVFS_CONNECT;
++    // Newer versions of Android have already done it (EBUSY)
++    if (ioctl(fd, USBDEVFS_IOCTL, &command) < 0 && errno != EBUSY)
++        Log::warn("MainAndroid", "Failed to reattach USB interface.");
++}   // reattachUsb
++
++// ----------------------------------------------------------------------------
++/** Finds gamepads which share one receiver, see UsbGamepads.java. */
++void searchUsbGamepads()
++{
++    JNIEnv* env = (JNIEnv*)SDL_AndroidGetJNIEnv();
++    jobject activity = (jobject)SDL_AndroidGetActivity();
++    if (env == NULL || activity == NULL)
++        return;
++    jclass clazz = env->GetObjectClass(activity);
++    jmethodID method_id = env->GetMethodID(clazz, "searchUsbGamepads", "()V");
++    if (method_id != NULL)
++        env->CallVoidMethod(activity, method_id);
++    env->DeleteLocalRef(clazz);
++    env->DeleteLocalRef(activity);
++}   // searchUsbGamepads
++
+ extern int android_main(int argc, char *argv[]);
+ 
+ extern "C" JNIEXPORT void JNICALL debugMsg(JNIEnv* env, jclass cls, jstring msg);
+@@ -51,7 +84,8 @@ void registering_natives()
+         { "debugMsg",           "(Ljava/lang/String;)V", (void*)&debugMsg },
+         { "handlePadding",      "(Z)V", (void*)&handlePadding },
+         { "addDNSSrvRecords",   "(Ljava/lang/String;I)V", (void*)&addDNSSrvRecords },
+-        { "pauseRenderingJNI",   "()V", (void*)&pauseRenderingJNI }
++        { "pauseRenderingJNI",   "()V", (void*)&pauseRenderingJNI },
++        { "reattachUsb",         "(II)V", (void*)&reattachUsb }
+     };
+     JNIEnv* env = (JNIEnv*)SDL_AndroidGetJNIEnv();
+     assert(env);
+@@ -119,8 +153,13 @@ void override_default_params_for_mobile()
      // Disable light scattering for better performance
      UserConfigParams::m_light_scatter = false;
  
@@ -572,7 +1530,7 @@ index 7f378c5..4969e34 100644
  
  #ifdef ANDROID
      // For usage in StringUtils::getUserAgentString
-@@ -202,6 +207,11 @@ void override_default_params_for_mobile()
+@@ -202,6 +241,11 @@ void override_default_params_for_mobile()
      }
      
      int total_memory = ceilf((float)(SDL_GetSystemRAM()) / 1024);
@@ -584,6 +1542,87 @@ index 7f378c5..4969e34 100644
      
      if ((total_memory >= 8) && (SDL_GetAndroidSDKVersion() >= 31))
      {
+diff --git a/src/states_screens/arenas_screen.cpp b/src/states_screens/arenas_screen.cpp
+index c6cec4a..caef0c2 100644
+--- a/src/states_screens/arenas_screen.cpp
++++ b/src/states_screens/arenas_screen.cpp
+@@ -139,6 +139,13 @@ void ArenasScreen::init()
+     m_search_box = getWidget<TextBoxWidget>("search");
+     m_search_box->clearListeners();
+     m_search_box->addListener(this);
++#ifdef ANDROID
++    // Children get stuck here with a gamepad
++    m_search_box->setVisible(false);
++    getWidget("favorite")->setVisible(false);
++    if (Widget* text = getWidget("favorite-text"))
++        text->setVisible(false);
++#endif
+ 
+     buildTrackList();
+     DynamicRibbonWidget* w = this->getWidget<DynamicRibbonWidget>("tracks");
+diff --git a/src/states_screens/gp_info_screen.cpp b/src/states_screens/gp_info_screen.cpp
+index 679b1a1..ef6cef0 100644
+--- a/src/states_screens/gp_info_screen.cpp
++++ b/src/states_screens/gp_info_screen.cpp
+@@ -204,15 +204,17 @@ void GPInfoScreen::init()
+     if (has_AI)
+     {
+         const int local_players = RaceManager::get()->getNumLocalPlayers();
+-        int min_ai = 0;
++        int min_ai = local_players > 1 ? 0 : 1;
+         int num_ai = int(UserConfigParams::m_num_karts_per_gamemode
+             [RaceManager::MAJOR_MODE_GRAND_PRIX]) - local_players;
+ 
+         // A ftl reace needs at least three karts to make any sense
+         if (RaceManager::get()->getMinorMode()==RaceManager::MINOR_MODE_FOLLOW_LEADER)
+         {
+-            min_ai = std::max(0, 3 - local_players);
++            min_ai = std::max(min_ai, 3 - local_players);
+         }
++        // Always start with the same number, see TrackInfoScreen
++        num_ai = local_players > 1 ? 0 : 5;
+         
+         num_ai = std::max(min_ai, num_ai);
+         
+diff --git a/src/states_screens/kart_selection.cpp b/src/states_screens/kart_selection.cpp
+index 220a67a..75b2c8f 100644
+--- a/src/states_screens/kart_selection.cpp
++++ b/src/states_screens/kart_selection.cpp
+@@ -52,6 +52,10 @@
+ #ifndef SERVER_ONLY
+ #include <ge_main.hpp>
+ #include <ge_vulkan_driver.hpp>
++
++#ifdef ANDROID
++extern void searchUsbGamepads();
++#endif
+ #endif
+ 
+ using namespace GUIEngine;
+@@ -418,6 +422,13 @@ void KartSelectionScreen::init()
+     m_search_box = getWidget<TextBoxWidget>("search");
+     m_search_box->clearListeners();
+     m_search_box->addListener(this);
++#ifdef ANDROID
++    // Children get stuck here with a gamepad
++    m_search_box->setVisible(false);
++    getWidget("favorite")->setVisible(false);
++    if (Widget* text = getWidget("favorite-text"))
++        text->setVisible(false);
++#endif
+ 
+     configureChooseKarts(true);
+     DynamicRibbonWidget* w = getWidget<DynamicRibbonWidget>("karts");
+@@ -485,6 +496,9 @@ void KartSelectionScreen::init()
+         {
+             // Add multiplayer message
+             addMultiplayerMessage();
++#ifdef ANDROID
++            searchUsbGamepads();
++#endif
+ #ifdef MOBILE_STK
+             MessageQueue::addStatic(MessageQueue::MT_GENERIC,
+                 _("Connect a keyboard or gamepad to play splitscreen multiplayer"));
 diff --git a/src/states_screens/main_menu_screen.cpp b/src/states_screens/main_menu_screen.cpp
 index ccd4a46..3b7f36e 100644
 --- a/src/states_screens/main_menu_screen.cpp
@@ -631,8 +1670,23 @@ index ccd4a46..3b7f36e 100644
  #endif
  
      player->incrementUseFrequency();
+diff --git a/src/states_screens/race_setup_screen.cpp b/src/states_screens/race_setup_screen.cpp
+index 26603ef..6cb682a 100644
+--- a/src/states_screens/race_setup_screen.cpp
++++ b/src/states_screens/race_setup_screen.cpp
+@@ -145,7 +145,9 @@ void RaceSetupScreen::init()
+ 
+     w2->updateItemDisplay();
+ 
+-    // restore saved game mode
++    // Always start with the normal race. Otherwise a mode without opponents
++    // would stay selected after it was tried once.
++    UserConfigParams::m_game_mode = CONFIG_CODE_NORMAL;
+     switch (UserConfigParams::m_game_mode)
+     {
+     case CONFIG_CODE_NORMAL :
 diff --git a/src/states_screens/track_info_screen.cpp b/src/states_screens/track_info_screen.cpp
-index dcd8e50..1226ef5 100644
+index dcd8e50..2cfaeb7 100644
 --- a/src/states_screens/track_info_screen.cpp
 +++ b/src/states_screens/track_info_screen.cpp
 @@ -55,6 +55,15 @@ using namespace irr::video;
@@ -651,7 +1705,7 @@ index dcd8e50..1226ef5 100644
  // ----------------------------------------------------------------------------
  /** Constructor, which loads the corresponding track_info.stkgui file. */
  TrackInfoScreen::TrackInfoScreen()
-@@ -194,7 +203,7 @@ void TrackInfoScreen::init()
+@@ -194,12 +203,21 @@ void TrackInfoScreen::init()
  
          // Set the default number of AIs
          int num_ai = int(UserConfigParams::m_num_karts_per_gamemode
@@ -660,7 +1714,30 @@ index dcd8e50..1226ef5 100644
  
          // Avoid negative numbers (which can happen if e.g. the number of karts
          // in a previous race was lower than the number of players now.
-@@ -324,7 +333,7 @@ void TrackInfoScreen::init()
+ 
+         if (num_ai < 0) num_ai = 0;
++        // Don't remember a changed number, because children change it by
++        // accident and then have no (or 19) opponents in all later races.
++        // Two players race against each other only. Soccer has its own setting.
++        if (!m_is_soccer)
++            num_ai = local_players > 1 ? 0 : 5;
++        if (RaceManager::get()->isFollowMode())
++            num_ai = std::max(num_ai, 3 - local_players);
++        if (RaceManager::get()->isBattleMode())
++            num_ai = std::min(num_ai, max_arena_players - local_players);
+         m_ai_kart_spinner->setValue(num_ai);
+ 
+         RaceManager::get()->setNumKarts(num_ai + local_players);
+@@ -228,7 +246,7 @@ void TrackInfoScreen::init()
+         }
+         else
+         {
+-            m_ai_kart_spinner->setMin(0);
++            m_ai_kart_spinner->setMin(m_is_soccer || local_players > 1 ? 0 : 1);
+             m_ai_blue_spinner->setMin(0);
+         }
+     }   // has_AI
+@@ -324,7 +342,7 @@ void TrackInfoScreen::init()
          m_ai_kart_spinner->setActive(false);
          RaceManager::get()->setNumKarts(RaceManager::get()->getNumLocalPlayers());
          
@@ -669,7 +1746,7 @@ index dcd8e50..1226ef5 100644
      }
      else if (record_available)
      {
-@@ -612,9 +621,9 @@ void TrackInfoScreen::onEnterPressedInternal()
+@@ -612,9 +630,9 @@ void TrackInfoScreen::onEnterPressedInternal()
      }
  
      if (UserConfigParams::m_num_karts_per_gamemode
@@ -681,7 +1758,7 @@ index dcd8e50..1226ef5 100644
      }
  
      // Disable accidentally unlocking of a challenge
-@@ -720,7 +729,7 @@ void TrackInfoScreen::eventCallback(Widget* widget, const std::string& name,
+@@ -720,7 +738,7 @@ void TrackInfoScreen::eventCallback(Widget* widget, const std::string& name,
          if (record)
          {
              RaceManager::get()->setNumKarts(RaceManager::get()->getNumLocalPlayers());
@@ -690,7 +1767,7 @@ index dcd8e50..1226ef5 100644
          }
      }
      else if (name=="ai-spinner")
-@@ -733,7 +742,7 @@ void TrackInfoScreen::eventCallback(Widget* widget, const std::string& name,
+@@ -733,7 +751,7 @@ void TrackInfoScreen::eventCallback(Widget* widget, const std::string& name,
          {
              const int num_ai = m_ai_kart_spinner->getValue();
              RaceManager::get()->setNumKarts( RaceManager::get()->getNumLocalPlayers() + num_ai );
@@ -699,3 +1776,21 @@ index dcd8e50..1226ef5 100644
              updateHighScores();
          }
      }
+diff --git a/src/states_screens/tracks_and_gp_screen.cpp b/src/states_screens/tracks_and_gp_screen.cpp
+index bd996d7..3121088 100644
+--- a/src/states_screens/tracks_and_gp_screen.cpp
++++ b/src/states_screens/tracks_and_gp_screen.cpp
+@@ -217,6 +217,13 @@ void TracksAndGPScreen::init()
+     m_search_box = getWidget<TextBoxWidget>("search");
+     m_search_box->clearListeners();
+     m_search_box->addListener(this);
++#ifdef ANDROID
++    // Children get stuck here with a gamepad
++    m_search_box->setVisible(false);
++    getWidget("favorite")->setVisible(false);
++    if (Widget* text = getWidget("favorite-text"))
++        text->setVisible(false);
++#endif
+ 
+     // Reset GP list everytime (accounts for locking changes, etc.)
+     gps_widget->clearItems();

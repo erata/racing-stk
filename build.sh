@@ -6,8 +6,8 @@ set -euo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-export APP_VERSION="${APP_VERSION:-1.1.0}"
-export PROJECT_CODE="${PROJECT_CODE:-2}"
+export APP_VERSION="${APP_VERSION:-1.2.0}"
+export PROJECT_CODE="${PROJECT_CODE:-3}"
 WORK="${WORK:-$HOME/tvracing-build}"       # keep this on a Linux file system
 ANDROID_SDK="${ANDROID_SDK:-$HOME/Android/Sdk}"
 
@@ -60,6 +60,8 @@ done
 
 [ -f assets/files.txt ] ||
     ASSETS_PATHS="$WORK/assets" DECREASE_QUALITY=0 CONVERT_TO_JPG=0 ./generate_assets.sh
+# The assets are generated only once, but the patch may have changed the screens
+cp -r ../data/gui/screens/. assets/data/gui/screens/
 
 BUILD_TYPE=release COMPILE_ARCH=all PROJECT_VERSION="$STK_TAG" ./make.sh
 

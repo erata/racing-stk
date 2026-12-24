@@ -9,7 +9,7 @@ Oyun, [SuperTuxKart 1.5](https://github.com/supertuxkart/stk-code/tree/1.5) üze
 1. [Releases](../../releases) sayfasından `TV-Racing-*.apk` dosyasını indir.
 2. APK'yı televizyona aktar:
    - **USB bellekle:** Dosyayı belleğe kopyala, televizyonda bir dosya yöneticisiyle aç. TV sorarsa "bilinmeyen kaynaklardan yükleme" iznini ver.
-   - **Bilgisayardan:** TV'de geliştirici seçeneklerinden ağ üzerinden hata ayıklamayı aç, sonra `adb connect TV_IP_ADRESI` ve `adb install -r TV-Racing-1.1.0.apk` çalıştır.
+   - **Bilgisayardan:** TV'de geliştirici seçeneklerinden ağ üzerinden hata ayıklamayı aç, sonra `adb connect TV_IP_ADRESI` ve `adb install -r TV-Racing-1.2.0.apk` çalıştır.
 3. Kumandaları TV'nin Bluetooth ayarlarından eşleştir, USB ile tak ya da 2.4G kumandanın USB alıcısını televizyona tak.
 4. TV ana ekranından **TV Racing**'i aç. İlk açılışta oyun verileri bir kez hazırlanır.
 
@@ -17,8 +17,8 @@ Yeni sürüm eskisinin üzerine kurulur; önce kaldırmak gerekmez.
 
 ## Oynama
 
-- **Tek Oyunculu:** Arabayı, yarış türünü ve pisti seç. Yarışta rastgele seçilen 5 sanal rakip olur. Sayı, pist ekranındaki **Yapay zeka araç sayısı** ayarından değiştirilebilir.
-- **Bölmeli Ekran Çok Oyunculu:** Her oyuncu kendi kumandasında **A** tuşuna basarak katılır, sonra arabasını seçer. Yarışa 3 sanal rakip de katılır. Menüleri ilk katılan oyuncu yönetir.
+- **Tek Oyunculu:** Arabayı, yarış türünü ve pisti seç. Yarışta rastgele seçilen 5 sanal rakip olur. Pist ekranındaki **Yapay zeka araç sayısı** ayarı yalnızca o yarış için geçerlidir.
+- **Bölmeli Ekran Çok Oyunculu:** Her oyuncu kendi kumandasında **A** tuşuna basarak katılır, sonra arabasını seçer. Yalnızca iki oyuncu yarışır; istenirse pist ekranından sanal rakip eklenebilir. Menüleri ilk katılan oyuncu yönetir.
 
 | Tuş (Xbox / PlayStation) | Yarışta | Menüde |
 | --- | --- | --- |
@@ -31,6 +31,10 @@ Yeni sürüm eskisinin üzerine kurulur; önce kaldırmak gerekmez.
 | RB / R1 | Kayma (drift) | |
 | Back / Share | Aracı kurtar | |
 | Start / Options | Duraklat | |
+
+### Tek USB alıcısını paylaşan iki kumanda
+
+Android böyle bir alıcıyı çoğu zaman tek kumanda olarak tanır. Bu durumda **Bölmeli Ekran Çok Oyunculu** seçilince TV, "TV Racing uygulamasının USB aygıtına erişmesine izin verilsin mi?" diye sorar. **Tamam** seçilince iki kumanda ayrı oyuncu olur. Yanlışlıkla reddedilirse menüye dönüp yeniden girmek yeterlidir. Alıcı çıkarılıp takılınca izin yeniden istenir.
 
 ### Markasız 2.4G / USB kumandalar
 
@@ -55,7 +59,9 @@ Tuşlar **Seçenekler > Kontroller** bölümünden değiştirilebilir. İki oyun
 - Kumandalar için çocuklara uygun hazır tuş düzeni; yön tuşları da çalışır.
 - Bazı düğmelerini Android'in bildirmediği kumandalarda da hazır tuş ataması yapılır.
 - Tuş adlarını bildirmeyen markasız kumandalar tanınır.
-- Tek oyunculu yarışta 5, iki oyunculu yarışta 3 rastgele sanal rakip hazır gelir.
+- Tek USB alıcısını paylaşan iki kumanda iki ayrı oyuncu olarak kullanılabilir.
+- Tek oyunculu yarış 5 rastgele sanal rakiple, iki oyunculu yarış rakipsiz başlar. Oyun kipi olarak hep normal yarış seçili gelir.
+- Kumandayla takılıp kalınan arama kutusu ve favori düzenleme gizlidir.
 - Ana menüde yalnızca TV'de gerekli seçenekler vardır.
 - İlk açılışta internet izni, öğretici ve dokunmatik ayar soruları çıkmaz; internet kapalı başlar.
 - Yarış başladıktan sonraki ilk gaz basışının algılanmaması düzeltildi.
@@ -74,7 +80,7 @@ keytool -genkeypair -keystore release.jks -alias tvracing -keyalg RSA -keysize 3
 
 export ANDROID_SDK=$HOME/Android/Sdk
 export STK_KEYSTORE=$PWD/release.jks STK_STOREPASS=PAROLAN
-bash build.sh        # sonuç: dist/TV-Racing-1.1.0.apk
+bash build.sh        # sonuç: dist/TV-Racing-1.2.0.apk
 ```
 
 WSL'de Windows yollarının `PATH` içinde olması CMake'i çok yavaşlatır; betik bu yüzden kendi `PATH` değerini kullanır.
