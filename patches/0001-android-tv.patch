@@ -1303,6 +1303,63 @@ index 4495c67..d0f28d1 100644
              }
          ));
  
+diff --git a/src/guiengine/widgets/spinner_widget.cpp b/src/guiengine/widgets/spinner_widget.cpp
+index c9004ce..f4fbb99 100644
+--- a/src/guiengine/widgets/spinner_widget.cpp
++++ b/src/guiengine/widgets/spinner_widget.cpp
+@@ -346,6 +346,14 @@ EventPropagation SpinnerWidget::rightPressed(const int playerID)
+     // if widget is deactivated, do nothing
+     if (m_deactivated) return EVENT_BLOCK;
+ 
++    if (m_direct_change)
++    {
++        setSelectedButton(/* right*/ true);
++        activateSelectedButton();
++        // The event handler informs the screen about the new value
++        return EVENT_LET;
++    }
++
+     // if right arrow is selected, let event handler move to next widget
+     if (m_right_selected)
+         return EVENT_BLOCK;
+@@ -364,6 +372,14 @@ EventPropagation SpinnerWidget::leftPressed(const int playerID)
+     // if widget is deactivated, do nothing
+     if (m_deactivated) return EVENT_BLOCK;
+ 
++    if (m_direct_change)
++    {
++        setSelectedButton(/* right*/ false);
++        activateSelectedButton();
++        // The event handler informs the screen about the new value
++        return EVENT_LET;
++    }
++
+     // if left arrow is selected, let event handler move to next widget
+     if (m_left_selected)
+         return EVENT_BLOCK;
+diff --git a/src/guiengine/widgets/spinner_widget.hpp b/src/guiengine/widgets/spinner_widget.hpp
+index de0e81a..002ad65 100644
+--- a/src/guiengine/widgets/spinner_widget.hpp
++++ b/src/guiengine/widgets/spinner_widget.hpp
+@@ -87,6 +87,10 @@ namespace GUIEngine
+         /** \brief Whether this widget is a color slider */
+         bool m_color_slider;
+ 
++        /** \brief Whether left/right change the value at once, instead of
++          * only selecting an arrow or moving to the next widget */
++        bool m_direct_change = false;
++
+         /** \brief Whether the left arrow is the currently selected one  */
+         bool m_left_selected;
+ 
+@@ -145,6 +149,7 @@ namespace GUIEngine
+         void unsetUseBackgroundColor()              { m_use_background_color=false;        }
+ 
+         void activateSelectedButton();
++        void setDirectChange(bool direct)           { m_direct_change=direct;              }
+         void setSelectedButton(bool right)
+         {
+             if (right)
 diff --git a/src/input/device_manager.cpp b/src/input/device_manager.cpp
 index 189172c..e4f1bba 100644
 --- a/src/input/device_manager.cpp
@@ -1910,10 +1967,61 @@ index c6cec4a..caef0c2 100644
      buildTrackList();
      DynamicRibbonWidget* w = this->getWidget<DynamicRibbonWidget>("tracks");
 diff --git a/src/states_screens/gp_info_screen.cpp b/src/states_screens/gp_info_screen.cpp
-index 679b1a1..ef6cef0 100644
+index 679b1a1..ee7332c 100644
 --- a/src/states_screens/gp_info_screen.cpp
 +++ b/src/states_screens/gp_info_screen.cpp
-@@ -204,15 +204,17 @@ void GPInfoScreen::init()
+@@ -64,6 +64,38 @@ GPInfoScreen::GPInfoScreen() : Screen("gp_info.stkgui")
+     m_max_num_tracks = 0;
+ }   // GPInfoScreen
+ 
++// ----------------------------------------------------------------------------
++GUIEngine::EventPropagation GPInfoScreen::filterActions(PlayerAction action,
++    int deviceID, const unsigned int value, Input::InputType type, int playerId)
++{
++    // Connect the last setting with the start button. By default up selects the
++    // highscores and down the back button, see also TrackInfoScreen.
++    const bool down = action == PA_MENU_DOWN || action == PA_BRAKE;
++    const bool up   = action == PA_MENU_UP   || action == PA_ACCEL;
++    if ((!down && !up) || value <= Input::MAX_VALUE * 2 / 3)
++        return EVENT_LET;
++
++    Widget* last = NULL;
++    for (Widget* w : std::initializer_list<Widget*>{ m_ai_kart_spinner,
++        m_reverse_spinner, m_num_tracks_spinner, m_group_spinner,
++        m_time_target_spinner })
++    {
++        if (w->isVisible() && w->isActivated())
++            last = w;
++    }
++    Widget* buttons = getWidget("buttons");
++    Widget* focus = GUIEngine::getFocusForPlayer(playerId);
++    if (last == NULL || focus == NULL)
++        return EVENT_LET;
++    if (down && focus == last)
++        buttons->setFocusForPlayer(playerId);
++    else if (up && (focus == buttons || focus->m_event_handler == buttons))
++        last->setFocusForPlayer(playerId);
++    else
++        return EVENT_LET;
++    return EVENT_BLOCK;
++}   // filterActions
++
+ // ----------------------------------------------------------------------------
+ /** Called when the stkgui file is read. It stores the pointer to various
+  *  widgets and adds the right names for reverse mode.
+@@ -86,6 +118,11 @@ void GPInfoScreen::loadedFromFile()
+     m_ai_kart_spinner = getWidget<SpinnerWidget>("ai-spinner");
+ 
+     m_time_target_spinner = getWidget<SpinnerWidget>("time-target-spinner");
++    m_group_spinner->setDirectChange(true);
++    m_reverse_spinner->setDirectChange(true);
++    m_num_tracks_spinner->setDirectChange(true);
++    m_ai_kart_spinner->setDirectChange(true);
++    m_time_target_spinner->setDirectChange(true);
+     
+     GUIEngine::IconButtonWidget* screenshot = getWidget<IconButtonWidget>("screenshot");
+     screenshot->setFocusable(false);
+@@ -204,15 +241,20 @@ void GPInfoScreen::init()
      if (has_AI)
      {
          const int local_players = RaceManager::get()->getNumLocalPlayers();
@@ -1928,11 +2036,49 @@ index 679b1a1..ef6cef0 100644
 -            min_ai = std::max(0, 3 - local_players);
 +            min_ai = std::max(min_ai, 3 - local_players);
          }
-+        // Always start with the same number, see TrackInfoScreen
-+        num_ai = local_players > 1 ? 0 : 5;
++        // See TrackInfoScreen
++        if (local_players > 1)
++            num_ai = 0;
++        else if (num_ai < 1)
++            num_ai = 5;
          
          num_ai = std::max(min_ai, num_ai);
          
+@@ -370,7 +412,9 @@ void GPInfoScreen::eventCallback(Widget *, const std::string &name,
+             const int num_ai = has_AI ? m_ai_kart_spinner->getValue() : 0;
+             
+             RaceManager::get()->setNumKarts(local_players + num_ai);
+-            UserConfigParams::m_num_karts_per_gamemode[RaceManager::MAJOR_MODE_GRAND_PRIX] = local_players + num_ai;
++            if (local_players == 1)
++                UserConfigParams::m_num_karts_per_gamemode[RaceManager::MAJOR_MODE_GRAND_PRIX] = local_players + num_ai;
++            user_config->saveConfig();
+             
+             if (RaceManager::get()->isLapTrialMode())
+             {
+@@ -414,7 +458,8 @@ void GPInfoScreen::eventCallback(Widget *, const std::string &name,
+     {
+         const int num_ai = m_ai_kart_spinner->getValue();
+         RaceManager::get()->setNumKarts( RaceManager::get()->getNumLocalPlayers() + num_ai );
+-        UserConfigParams::m_num_karts_per_gamemode[RaceManager::MAJOR_MODE_GRAND_PRIX] = RaceManager::get()->getNumLocalPlayers() + num_ai;
++        if (RaceManager::get()->getNumLocalPlayers() == 1)
++            UserConfigParams::m_num_karts_per_gamemode[RaceManager::MAJOR_MODE_GRAND_PRIX] = 1 + num_ai;
+         updateHighscores();
+     }
+     else if(name=="back")
+diff --git a/src/states_screens/gp_info_screen.hpp b/src/states_screens/gp_info_screen.hpp
+index 1228e5a..4011fc4 100644
+--- a/src/states_screens/gp_info_screen.hpp
++++ b/src/states_screens/gp_info_screen.hpp
+@@ -105,6 +105,9 @@ public:
+     virtual void eventCallback(GUIEngine::Widget *, const std::string &name,
+                                const int player_id) OVERRIDE;
+     virtual void loadedFromFile() OVERRIDE;
++    virtual GUIEngine::EventPropagation filterActions(PlayerAction action,
++        int deviceID, const unsigned int value, Input::InputType type,
++        int playerId) OVERRIDE;
+     virtual void init() OVERRIDE;
+     virtual void beforeAddingWidget() OVERRIDE;
+ 
 diff --git a/src/states_screens/kart_selection.cpp b/src/states_screens/kart_selection.cpp
 index 220a67a..75b2c8f 100644
 --- a/src/states_screens/kart_selection.cpp
@@ -2035,7 +2181,7 @@ index 26603ef..6cb682a 100644
      {
      case CONFIG_CODE_NORMAL :
 diff --git a/src/states_screens/track_info_screen.cpp b/src/states_screens/track_info_screen.cpp
-index dcd8e50..2cfaeb7 100644
+index dcd8e50..a227a1f 100644
 --- a/src/states_screens/track_info_screen.cpp
 +++ b/src/states_screens/track_info_screen.cpp
 @@ -55,6 +55,15 @@ using namespace irr::video;
@@ -2054,7 +2200,49 @@ index dcd8e50..2cfaeb7 100644
  // ----------------------------------------------------------------------------
  /** Constructor, which loads the corresponding track_info.stkgui file. */
  TrackInfoScreen::TrackInfoScreen()
-@@ -194,12 +203,21 @@ void TrackInfoScreen::init()
+@@ -62,6 +71,30 @@ TrackInfoScreen::TrackInfoScreen()
+ {
+ }   // TrackInfoScreen
+ 
++// ----------------------------------------------------------------------------
++/** Down on the last race setting selects the start button. By default it would
++ *  select the back button, since the start button is far to the right. */
++GUIEngine::EventPropagation TrackInfoScreen::filterActions(PlayerAction action,
++    int deviceID, const unsigned int value, Input::InputType type, int playerId)
++{
++    if ((action != PA_MENU_DOWN && action != PA_BRAKE) ||
++        value <= Input::MAX_VALUE * 2 / 3)
++        return EVENT_LET;
++
++    Widget* last = NULL;
++    for (Widget* w : std::initializer_list<Widget*>{ m_target_type_spinner,
++        m_target_value_spinner, m_ai_kart_spinner, m_ai_blue_spinner, m_option,
++        m_record_race })
++    {
++        if (w->isVisible() && w->isActivated())
++            last = w;
++    }
++    if (last == NULL || GUIEngine::getFocusForPlayer(playerId) != last)
++        return EVENT_LET;
++    getWidget("buttons")->setFocusForPlayer(playerId);
++    return EVENT_BLOCK;
++}   // filterActions
++
+ // ----------------------------------------------------------------------------
+ /* Saves some often used pointers. */
+ void TrackInfoScreen::loadedFromFile()
+@@ -80,6 +113,10 @@ void TrackInfoScreen::loadedFromFile()
+     m_record_race           = getWidget<CheckBoxWidget>("record");
+     m_option->setState(false);
+     m_record_race->setState(false);
++    m_target_type_spinner->setDirectChange(true);
++    m_target_value_spinner->setDirectChange(true);
++    m_ai_kart_spinner->setDirectChange(true);
++    m_ai_blue_spinner->setDirectChange(true);
+ 
+     m_icon_bank = new irr::gui::STKModifiedSpriteBank( GUIEngine::getGUIEnv());
+ 
+@@ -194,12 +231,24 @@ void TrackInfoScreen::init()
  
          // Set the default number of AIs
          int num_ai = int(UserConfigParams::m_num_karts_per_gamemode
@@ -2065,11 +2253,14 @@ index dcd8e50..2cfaeb7 100644
          // in a previous race was lower than the number of players now.
  
          if (num_ai < 0) num_ai = 0;
-+        // Don't remember a changed number, because children change it by
-+        // accident and then have no (or 19) opponents in all later races.
-+        // Two players race against each other only. Soccer has its own setting.
-+        if (!m_is_soccer)
-+            num_ai = local_players > 1 ? 0 : 5;
++        // Two players race against each other only. A single player keeps the
++        // selected number of opponents (up to 19), but never starts without
++        // any. Arenas have their own limits, and soccer has its own setting.
++        if (!m_is_soccer && local_players > 1)
++            num_ai = 0;
++        else if (!m_is_soccer &&
++            (num_ai < 1 || RaceManager::get()->isBattleMode()))
++            num_ai = 5;
 +        if (RaceManager::get()->isFollowMode())
 +            num_ai = std::max(num_ai, 3 - local_players);
 +        if (RaceManager::get()->isBattleMode())
@@ -2077,7 +2268,7 @@ index dcd8e50..2cfaeb7 100644
          m_ai_kart_spinner->setValue(num_ai);
  
          RaceManager::get()->setNumKarts(num_ai + local_players);
-@@ -228,7 +246,7 @@ void TrackInfoScreen::init()
+@@ -228,7 +277,7 @@ void TrackInfoScreen::init()
          }
          else
          {
@@ -2086,7 +2277,7 @@ index dcd8e50..2cfaeb7 100644
              m_ai_blue_spinner->setMin(0);
          }
      }   // has_AI
-@@ -324,7 +342,7 @@ void TrackInfoScreen::init()
+@@ -324,7 +373,7 @@ void TrackInfoScreen::init()
          m_ai_kart_spinner->setActive(false);
          RaceManager::get()->setNumKarts(RaceManager::get()->getNumLocalPlayers());
          
@@ -2095,7 +2286,7 @@ index dcd8e50..2cfaeb7 100644
      }
      else if (record_available)
      {
-@@ -612,9 +630,9 @@ void TrackInfoScreen::onEnterPressedInternal()
+@@ -612,9 +661,9 @@ void TrackInfoScreen::onEnterPressedInternal()
      }
  
      if (UserConfigParams::m_num_karts_per_gamemode
@@ -2107,7 +2298,7 @@ index dcd8e50..2cfaeb7 100644
      }
  
      // Disable accidentally unlocking of a challenge
-@@ -720,7 +738,7 @@ void TrackInfoScreen::eventCallback(Widget* widget, const std::string& name,
+@@ -720,7 +769,7 @@ void TrackInfoScreen::eventCallback(Widget* widget, const std::string& name,
          if (record)
          {
              RaceManager::get()->setNumKarts(RaceManager::get()->getNumLocalPlayers());
@@ -2116,7 +2307,7 @@ index dcd8e50..2cfaeb7 100644
          }
      }
      else if (name=="ai-spinner")
-@@ -733,7 +751,7 @@ void TrackInfoScreen::eventCallback(Widget* widget, const std::string& name,
+@@ -733,7 +782,7 @@ void TrackInfoScreen::eventCallback(Widget* widget, const std::string& name,
          {
              const int num_ai = m_ai_kart_spinner->getValue();
              RaceManager::get()->setNumKarts( RaceManager::get()->getNumLocalPlayers() + num_ai );
@@ -2125,6 +2316,21 @@ index dcd8e50..2cfaeb7 100644
              updateHighScores();
          }
      }
+diff --git a/src/states_screens/track_info_screen.hpp b/src/states_screens/track_info_screen.hpp
+index 6ccc66e..207c364 100644
+--- a/src/states_screens/track_info_screen.hpp
++++ b/src/states_screens/track_info_screen.hpp
+@@ -120,6 +120,10 @@ public:
+     virtual void eventCallback(GUIEngine::Widget *,const std::string &name ,
+                                const int player_id) OVERRIDE;
+ 
++    virtual GUIEngine::EventPropagation filterActions(PlayerAction action,
++        int deviceID, const unsigned int value, Input::InputType type,
++        int playerId) OVERRIDE;
++
+     void onEnterPressedInternal();
+     void setTrack(Track *track);
+ };
 diff --git a/src/states_screens/tracks_and_gp_screen.cpp b/src/states_screens/tracks_and_gp_screen.cpp
 index bd996d7..3121088 100644
 --- a/src/states_screens/tracks_and_gp_screen.cpp

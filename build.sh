@@ -6,8 +6,8 @@ set -euo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-export APP_VERSION="${APP_VERSION:-1.2.2}"
-export PROJECT_CODE="${PROJECT_CODE:-5}"
+export APP_VERSION="${APP_VERSION:-1.3.0}"
+export PROJECT_CODE="${PROJECT_CODE:-6}"
 WORK="${WORK:-$HOME/tvracing-build}"       # keep this on a Linux file system
 ANDROID_SDK="${ANDROID_SDK:-$HOME/Android/Sdk}"
 
