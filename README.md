@@ -9,7 +9,7 @@ Oyun, [SuperTuxKart 1.5](https://github.com/supertuxkart/stk-code/tree/1.5) üze
 1. [Releases](../../releases) sayfasından `TV-Racing-*.apk` dosyasını indir.
 2. APK'yı televizyona aktar:
    - **USB bellekle:** Dosyayı belleğe kopyala, televizyonda bir dosya yöneticisiyle aç. TV sorarsa "bilinmeyen kaynaklardan yükleme" iznini ver.
-   - **Bilgisayardan:** TV'de geliştirici seçeneklerinden ağ üzerinden hata ayıklamayı aç, sonra `adb connect TV_IP_ADRESI` ve `adb install -r TV-Racing-1.2.1.apk` çalıştır.
+   - **Bilgisayardan:** TV'de geliştirici seçeneklerinden ağ üzerinden hata ayıklamayı aç, sonra `adb connect TV_IP_ADRESI` ve `adb install -r TV-Racing-1.2.2.apk` çalıştır.
 3. Kumandaları TV'nin Bluetooth ayarlarından eşleştir, USB ile tak ya da 2.4G kumandanın USB alıcısını televizyona tak.
 4. TV ana ekranından **TV Racing**'i aç. İlk açılışta oyun verileri bir kez hazırlanır.
 
@@ -61,6 +61,8 @@ Tuşlar **Seçenekler > Kontroller** bölümünden değiştirilebilir. İki oyun
 - Tuş adlarını bildirmeyen markasız kumandalar tanınır.
 - Tek USB alıcısını paylaşan iki kumanda iki ayrı oyuncu olarak kullanılabilir.
 - Tek oyunculu yarış 5 rastgele sanal rakiple, iki oyunculu yarış rakipsiz başlar. Oyun kipi olarak hep normal yarış seçili gelir.
+- Sıkışan araç kendiliğinden kurtarılır: oyuncu sürmeye çalıştığı hâlde araç yaklaşık 2,5 saniye yerinden kıpırdamazsa ya da 12 saniye yola dönemezse kuş aracı piste geri koyar. **Select** tuşu bunu hemen yapar.
+- Yarış başlamadan basılı tutulan gaz tuşu yarış başlayınca geçerli olur; tuşu bırakıp yeniden basmak gerekmez.
 - Kumandayla takılıp kalınan arama kutusu ve favori düzenleme gizlidir.
 - Ana menüde yalnızca TV'de gerekli seçenekler vardır.
 - İlk açılışta internet izni, öğretici ve dokunmatik ayar soruları çıkmaz; internet kapalı başlar.
@@ -80,7 +82,7 @@ keytool -genkeypair -keystore release.jks -alias tvracing -keyalg RSA -keysize 3
 
 export ANDROID_SDK=$HOME/Android/Sdk
 export STK_KEYSTORE=$PWD/release.jks STK_STOREPASS=PAROLAN
-bash build.sh        # sonuç: dist/TV-Racing-1.2.1.apk
+bash build.sh        # sonuç: dist/TV-Racing-1.2.2.apk
 ```
 
 WSL'de Windows yollarının `PATH` içinde olması CMake'i çok yavaşlatır; betik bu yüzden kendi `PATH` değerini kullanır.

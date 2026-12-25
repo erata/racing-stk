@@ -1630,6 +1630,168 @@ index 3a30409..c6aebb3 100644
          // Dismiss android dialog
          setProgressBar(100);
      }
+diff --git a/src/karts/controller/local_player_controller.cpp b/src/karts/controller/local_player_controller.cpp
+index cc0bda8..68b751d 100644
+--- a/src/karts/controller/local_player_controller.cpp
++++ b/src/karts/controller/local_player_controller.cpp
+@@ -37,6 +37,7 @@
+ #include "karts/kart_properties.hpp"
+ #include "karts/skidding.hpp"
+ #include "karts/rescue_animation.hpp"
++#include "modes/linear_world.hpp"
+ #include "modes/world.hpp"
+ #include "network/network_config.hpp"
+ #include "network/protocols/game_events_protocol.hpp"
+@@ -135,6 +136,11 @@ void LocalPlayerController::initParticleEmitter()
+  */
+ void LocalPlayerController::reset()
+ {
++    m_stuck_xyz      = m_kart->getXYZ();
++    m_stuck_ticks    = 0;
++    m_off_road_ticks = 0;
++    m_not_driving_ticks = 0;
++    m_held_accel_checked = false;
+     PlayerController::reset();
+     m_last_crash = 0;
+     m_sound_schedule = false;
+@@ -242,6 +248,100 @@ void LocalPlayerController::steer(int ticks, int steer_val)
+     }
+ }   // steer
+ 
++//-----------------------------------------------------------------------------
++/** Rescues the kart if the player tries to drive, but the kart is wedged (e.g.
++ *  between rocks) or can not get back to the road. The kart itself only starts
++ *  a rescue if it is upside down, falls below the track or touches a texture
++ *  made for that, and children don't know the rescue button.
++ */
++void LocalPlayerController::checkStuck(int ticks)
++{
++    World* world = World::getWorld();
++    if (NetworkConfig::get()->isNetworking() || !world->isRacePhase() ||
++        world->isGoalPhase() || m_kart->getKartAnimation())
++    {
++        m_stuck_xyz      = m_kart->getXYZ();
++        m_stuck_ticks    = 0;
++        m_off_road_ticks = 0;
++        return;
++    }
++
++    if ((m_kart->getXYZ() - m_stuck_xyz).length() > 2.5f)
++    {
++        m_stuck_xyz   = m_kart->getXYZ();
++        m_stuck_ticks = 0;
++    }
++    LinearWorld* lw = dynamic_cast<LinearWorld*>(world);
++    const bool off_road = lw && !lw->isOnRoad(m_kart->getWorldKartId());
++    if (!off_road)
++        m_off_road_ticks = 0;
++
++    // A player who does not want to drive is not stuck, but some children only
++    // tap the buttons
++    if (m_controls->getAccel() != 0.0f || m_controls->getBrake())
++        m_not_driving_ticks = 0;
++    else if (m_not_driving_ticks <= stk_config->time2Ticks(1.0f))
++        m_not_driving_ticks += ticks;
++    if (m_not_driving_ticks > stk_config->time2Ticks(1.0f))
++        return;
++
++    m_stuck_ticks += ticks;
++    if (off_road)
++        m_off_road_ticks += ticks;
++    if (m_stuck_ticks > stk_config->time2Ticks(2.5f) ||
++        m_off_road_ticks > stk_config->time2Ticks(12.0f))
++    {
++        Log::info("LocalPlayerController", "Rescuing kart %d, %s.",
++            m_kart->getWorldKartId(),
++            m_stuck_ticks > stk_config->time2Ticks(2.5f) ? "stuck" :
++            "off road");
++        RescueAnimation::create(m_kart, /*is_auto_rescue*/true);
++        m_stuck_ticks    = 0;
++        m_off_road_ticks = 0;
++    }
++}   // checkStuck
++
++//-----------------------------------------------------------------------------
++/** Children hold the gas button while the track is loaded or before the start.
++ *  That event is lost or cancelled by the penalty, and the kart would not move
++ *  until the button is pressed again. So look once at the button when the kart
++ *  is allowed to drive.
++ */
++void LocalPlayerController::checkHeldAccel()
++{
++    World* world = World::getWorld();
++    if (m_held_accel_checked || NetworkConfig::get()->isNetworking() ||
++        !world->isRacePhase() || world->getTicksSinceStart() < m_penalty_ticks)
++        return;
++    m_held_accel_checked = true;
++    if (m_controls->getAccel() != 0.0f || m_controls->getBrake())
++        return;
++    if (m_prev_accel != 0)
++    {
++        m_controls->setAccel(m_prev_accel / 32768.0f);
++        return;
++    }
++    InputDevice* device = m_player ? m_player->getDevice() : NULL;
++    if (!device || device->getType() != DT_GAMEPAD)
++        return;
++    GamePadDevice* pad = static_cast<GamePadDevice*>(device);
++    for (int i = 0; i < pad->getNumberOfButtons(); i++)
++    {
++        PlayerAction button_action = PA_BEFORE_FIRST;
++        int value = Input::MAX_VALUE;
++        if (pad->isButtonPressed(i) &&
++            pad->processAndMapInput(Input::IT_STICKBUTTON, i,
++            InputManager::INGAME, &button_action, &value) &&
++            button_action == PA_ACCEL)
++        {
++            // No boost for that
++            m_has_started = true;
++            action(PA_ACCEL, Input::MAX_VALUE);
++            return;
++        }
++    }
++}   // checkHeldAccel
++
+ //-----------------------------------------------------------------------------
+ /** Updates the player kart, called once each timestep.
+  */
+@@ -255,6 +355,8 @@ void LocalPlayerController::update(int ticks)
+     }
+ 
+     PlayerController::update(ticks);
++    checkHeldAccel();
++    checkStuck(ticks);
+ 
+     // look backward when the player requests or
+     // if automatic reverse camera is active
+diff --git a/src/karts/controller/local_player_controller.hpp b/src/karts/controller/local_player_controller.hpp
+index ea34604..ef3ade4 100644
+--- a/src/karts/controller/local_player_controller.hpp
++++ b/src/karts/controller/local_player_controller.hpp
+@@ -59,6 +59,14 @@ private:
+ 
+     int m_last_crash;
+ 
++    /** Used to rescue a kart which got stuck, see checkStuck. */
++    Vec3 m_stuck_xyz;
++    int  m_stuck_ticks;
++    int  m_off_road_ticks;
++    int  m_not_driving_ticks;
++
++    bool m_held_accel_checked;
++
+     HandicapLevel m_handicap;
+ 
+     SFXBase     *m_wee_sound;
+@@ -74,6 +82,8 @@ private:
+     void         nitroNotFullSound();
+ 
+     void doCrashHaptics();
++    void checkStuck(int ticks);
++    void checkHeldAccel();
+     void setParticleEmitterPosition(const btTransform& t);
+ 
+ public:
 diff --git a/src/main.cpp b/src/main.cpp
 index 5bd1979..ab321a6 100644
 --- a/src/main.cpp
