@@ -162,15 +162,25 @@ index 92c3f7d..a64b3d4 100755
              echo "Compiling $ARCH_OPTION libadrenotools"
              mkdir -p "$DIRNAME/deps-$ARCH_OPTION/libadrenotools"
 diff --git a/android/src/main/java/SuperTuxKartActivity.java b/android/src/main/java/SuperTuxKartActivity.java
-index 189b24c..79c1e0f 100644
+index 189b24c..4051321 100644
 --- a/android/src/main/java/SuperTuxKartActivity.java
 +++ b/android/src/main/java/SuperTuxKartActivity.java
-@@ -86,6 +86,32 @@ public class SuperTuxKartActivity extends SDLActivity
+@@ -86,6 +86,42 @@ public class SuperTuxKartActivity extends SDLActivity
      // ------------------------------------------------------------------------
      private native static void pauseRenderingJNI();
      // ------------------------------------------------------------------------
 +    /** Lets the kernel use an interface of an USB device again. */
 +    native static void reattachUsb(int fd, int interface_id);
++    // ------------------------------------------------------------------------
++    /** Returns 0 in case of an error. */
++    native static long startUsbReader(int fd, int[] endpoints, int[] sizes);
++    // ------------------------------------------------------------------------
++    /** Returns the index of the endpoint * 65536 + the size of the report, -1
++     *  if there is none, -2 if the device is gone, or -100 - index of the
++     *  endpoint after an error. */
++    native static int readUsb(long reader, byte[] data, int timeout);
++    // ------------------------------------------------------------------------
++    native static void stopUsbReader(long reader);
 +    // ------------------------------------------------------------------------
 +    private UsbGamepads m_usb_gamepads;
 +    // ------------------------------------------------------------------------
@@ -198,7 +208,7 @@ index 189b24c..79c1e0f 100644
      private void showExtractProgressPrivate()
      {
          WindowManager wm =
-@@ -191,6 +217,7 @@ public class SuperTuxKartActivity extends SDLActivity
+@@ -191,6 +227,7 @@ public class SuperTuxKartActivity extends SDLActivity
      public void onCreate(Bundle instance)
      {
          super.onCreate(instance);
@@ -206,7 +216,7 @@ index 189b24c..79c1e0f 100644
          m_keyboard_height = new AtomicInteger();
          m_moved_height = new AtomicInteger();
          m_progress_dialog = null;
-@@ -283,6 +310,7 @@ public class SuperTuxKartActivity extends SDLActivity
+@@ -283,6 +320,7 @@ public class SuperTuxKartActivity extends SDLActivity
      @Override
      public void onPause()
      {
@@ -216,10 +226,10 @@ index 189b24c..79c1e0f 100644
          if (SDLActivity.mSDLThread != null)
 diff --git a/android/src/main/java/UsbGamepads.java b/android/src/main/java/UsbGamepads.java
 new file mode 100644
-index 0000000..049ace2
+index 0000000..cd90aa1
 --- /dev/null
 +++ b/android/src/main/java/UsbGamepads.java
-@@ -0,0 +1,941 @@
+@@ -0,0 +1,1017 @@
 +package org.supertuxkart.stk_dbg;
 +
 +import org.libsdl.app.SDLControllerManager;
@@ -327,7 +337,6 @@ index 0000000..049ace2
 +        /** Size of the longest report in bytes. */
 +        int m_report_size;
 +        List<Pad> m_pads;
-+        Thread m_thread;
 +    }
 +    // ------------------------------------------------------------------------
 +    static class Receiver
@@ -335,6 +344,7 @@ index 0000000..049ace2
 +        UsbDevice m_device;
 +        UsbDeviceConnection m_connection;
 +        volatile boolean m_running;
++        Thread m_thread;
 +        final List<Port> m_ports = new ArrayList<Port>();
 +    }
 +
@@ -364,6 +374,8 @@ index 0000000..049ace2
 +    /** Why a receiver can not be used. */
 +    private String m_problem = "";
 +    private int m_next_id = FIRST_ID;
++    /** When the last message about an USB error was shown. */
++    private long m_repaired;
 +    // ------------------------------------------------------------------------
 +    UsbGamepads(Activity activity)
 +    {
@@ -785,16 +797,20 @@ index 0000000..049ace2
 +    // ------------------------------------------------------------------------
 +    private void startReading(final Receiver r)
 +    {
-+        r.m_running = true;
-+        for (final Port port : r.m_ports)
++        for (Port port : r.m_ports)
 +        {
-+            port.m_thread = new Thread(TAG)
-+            {
-+                @Override
-+                public void run() { read(r, port); }
-+            };
-+            port.m_thread.start();
++            // SET_IDLE: repeat the state every 100 ms, so that a lost report
++            // can not keep a button pressed. Not supported by all receivers.
++            r.m_connection.controlTransfer(0x21, 0x0A, 25 << 8,
++                port.m_interface.getId(), null, 0, 200);
 +        }
++        r.m_running = true;
++        r.m_thread = new Thread(TAG)
++        {
++            @Override
++            public void run() { read(r); }
++        };
++        r.m_thread.start();
 +    }
 +    // ------------------------------------------------------------------------
 +    /** Stops reading, releases all buttons and lets Android use the receiver
@@ -804,23 +820,28 @@ index 0000000..049ace2
 +        r.m_running = false;
 +        if (r.m_connection == null)
 +            return;
++        if (r.m_thread != null)
++        {
++            try
++            {
++                r.m_thread.join(1000);
++            }
++            catch (InterruptedException e) {}
++            r.m_thread = null;
++        }
 +        for (Port port : r.m_ports)
 +        {
-+            if (port.m_thread != null)
-+            {
-+                try
-+                {
-+                    port.m_thread.join(1000);
-+                }
-+                catch (InterruptedException e) {}
-+                port.m_thread = null;
-+            }
-+            for (Pad pad : port.m_pads)
-+                update(pad, 0, 0, 0, new float[pad.m_axes.size()]);
++            release(port);
 +            giveBack(r, port.m_interface);
 +        }
 +        r.m_connection.close();
 +        r.m_connection = null;
++    }
++    // ------------------------------------------------------------------------
++    private void release(Port port)
++    {
++        for (Pad pad : port.m_pads)
++            update(pad, 0, 0, 0, new float[pad.m_axes.size()]);
 +    }
 +    // ------------------------------------------------------------------------
 +    private void giveBack(Receiver r, UsbInterface iface)
@@ -853,22 +874,87 @@ index 0000000..049ace2
 +            pad.m_axes.size(), 0x0003, pad.m_has_hat ? 1 : 0, 0);
 +    }
 +    // ------------------------------------------------------------------------
-+    private void read(Receiver r, Port port)
++    private void read(final Receiver r)
 +    {
-+        // A transfer ends with a packet shorter than the maximum or when the
-+        // buffer is full, so a larger buffer would delay or lose the reports
-+        byte[] data = new byte[Math.max(port.m_report_size,
-+            port.m_endpoint.getMaxPacketSize())];
-+        while (r.m_running)
++        int count = r.m_ports.size(), largest = 0;
++        int[] endpoints = new int[count], sizes = new int[count];
++        for (int i = 0; i < count; i++)
 +        {
-+            long start = SystemClock.uptimeMillis();
-+            int length = r.m_connection.bulkTransfer(port.m_endpoint, data,
-+                data.length, 200);
-+            if (length > 0)
-+                handleReport(port, data, length);
-+            else if (SystemClock.uptimeMillis() - start < 50)
-+                SystemClock.sleep(50); // Unplugged, removed by onReceive
++            // A transfer ends with a packet shorter than the maximum or when
++            // the buffer is full, so a larger buffer would delay the reports
++            Port port = r.m_ports.get(i);
++            endpoints[i] = port.m_endpoint.getAddress();
++            sizes[i] = Math.max(port.m_report_size,
++                port.m_endpoint.getMaxPacketSize());
++            largest = Math.max(largest, sizes[i]);
 +        }
++        long reader = SuperTuxKartActivity.startUsbReader(
++            r.m_connection.getFileDescriptor(), endpoints, sizes);
++        byte[] data = new byte[largest];
++        // When the errors of each port started, and the last one
++        long[] first = new long[count], last = new long[count];
++        boolean failed = reader == 0;
++        while (r.m_running && !failed)
++        {
++            int result = SuperTuxKartActivity.readUsb(reader, data, 200);
++            long now = SystemClock.uptimeMillis();
++            if (result >= 0)
++            {
++                handleReport(r.m_ports.get(result >> 16), data,
++                    result & 0xFFFF);
++            }
++            else if (result == -2)
++                break; // Unplugged, removed by onReceive
++            else if (result <= -100)
++            {
++                // Otherwise the kart would continue with the last buttons
++                int i = -100 - result;
++                release(r.m_ports.get(i));
++                if (now - last[i] > 1000)
++                    first[i] = now;
++                last[i] = now;
++                failed = now - first[i] > 2000;
++                showRepaired(now);
++            }
++        }
++        if (reader != 0)
++            SuperTuxKartActivity.stopUsbReader(reader);
++        if (!r.m_running)
++            return;
++        for (Port port : r.m_ports)
++            release(port);
++        if (failed)
++            restart(r);
++    }
++    // ------------------------------------------------------------------------
++    private void showRepaired(long now)
++    {
++        if (m_repaired != 0 && now - m_repaired < 60000)
++            return;
++        m_repaired = now;
++        showText(isTurkish() ? "Konsol ba\u011flant\u0131s\u0131 yenilendi" :
++            "Gamepad connection renewed");
++    }
++    // ------------------------------------------------------------------------
++    /** Opens a receiver again which only reports errors. */
++    private void restart(final Receiver r)
++    {
++        Log.w(TAG, "Restarting " + r.m_device.getDeviceName());
++        m_handler.postDelayed(new Runnable()
++        {
++            @Override
++            public void run()
++            {
++                if (!m_resumed || !r.m_running || !m_receivers.containsValue(r))
++                    return;
++                stop(r);
++                if (!start(r))
++                {
++                    m_receivers.remove(r.m_device.getDeviceName());
++                    remove(r);
++                }
++            }
++        }, 1000);
 +    }
 +    // ------------------------------------------------------------------------
 +    private void handleReport(Port port, byte[] data, int length)
@@ -1270,6 +1356,28 @@ index 1e0fea2..6cab775 100644
      // Freedreno is slow with bindless code
      if (Android_Custom_Vulkan_Driver_In_Use() != NULL)
          g_supports_multi_draw_indirect = false;
+diff --git a/src/config/stk_config.cpp b/src/config/stk_config.cpp
+index 101d709..7e98a1f 100644
+--- a/src/config/stk_config.cpp
++++ b/src/config/stk_config.cpp
+@@ -18,6 +18,7 @@
+ 
+ #include "config/stk_config.hpp"
+ 
++#include <algorithm>
+ #include <stdexcept>
+ #include <stdio.h>
+ #include <sstream>
+@@ -300,6 +301,9 @@ void STKConfig::getAllData(const XMLNode * root)
+ 
+     if(const XMLNode *kart_node = root->getNode("karts"))
+         kart_node->get("max-number", &m_max_karts);
++#ifdef ANDROID
++    m_max_karts = std::max(m_max_karts, 30);
++#endif
+ 
+     if (const XMLNode *node = root->getNode("HardwareReportServer"))
+     {
 diff --git a/src/config/user_config.hpp b/src/config/user_config.hpp
 index 4495c67..d0f28d1 100644
 --- a/src/config/user_config.hpp
@@ -1688,7 +1796,7 @@ index 3a30409..c6aebb3 100644
          setProgressBar(100);
      }
 diff --git a/src/karts/controller/local_player_controller.cpp b/src/karts/controller/local_player_controller.cpp
-index cc0bda8..68b751d 100644
+index cc0bda8..63174f3 100644
 --- a/src/karts/controller/local_player_controller.cpp
 +++ b/src/karts/controller/local_player_controller.cpp
 @@ -37,6 +37,7 @@
@@ -1711,7 +1819,7 @@ index cc0bda8..68b751d 100644
      PlayerController::reset();
      m_last_crash = 0;
      m_sound_schedule = false;
-@@ -242,6 +248,100 @@ void LocalPlayerController::steer(int ticks, int steer_val)
+@@ -242,6 +248,104 @@ void LocalPlayerController::steer(int ticks, int steer_val)
      }
  }   // steer
  
@@ -1750,7 +1858,11 @@ index cc0bda8..68b751d 100644
 +    else if (m_not_driving_ticks <= stk_config->time2Ticks(1.0f))
 +        m_not_driving_ticks += ticks;
 +    if (m_not_driving_ticks > stk_config->time2Ticks(1.0f))
++    {
++        m_stuck_xyz   = m_kart->getXYZ();
++        m_stuck_ticks = 0;
 +        return;
++    }
 +
 +    m_stuck_ticks += ticks;
 +    if (off_road)
@@ -1812,7 +1924,7 @@ index cc0bda8..68b751d 100644
  //-----------------------------------------------------------------------------
  /** Updates the player kart, called once each timestep.
   */
-@@ -255,6 +355,8 @@ void LocalPlayerController::update(int ticks)
+@@ -255,6 +359,8 @@ void LocalPlayerController::update(int ticks)
      }
  
      PlayerController::update(ticks);
@@ -1865,16 +1977,21 @@ index 5bd1979..ab321a6 100644
                  // doesn't have
                  android_tv = SDL_IsAndroidTV();
 diff --git a/src/main_android.cpp b/src/main_android.cpp
-index 7f378c5..f098029 100644
+index 7f378c5..169bee1 100644
 --- a/src/main_android.cpp
 +++ b/src/main_android.cpp
-@@ -27,8 +27,41 @@
+@@ -27,8 +27,290 @@
  #include "SDL_stdinc.h"
  #include "SDL_system.h"
  #include <jni.h>
++#include <algorithm>
 +#include <cerrno>
++#include <chrono>
 +#include <linux/usbdevice_fs.h>
++#include <poll.h>
 +#include <sys/ioctl.h>
++#include <unistd.h>
++#include <vector>
  std::string g_android_main_user_agent;
  
 +// ----------------------------------------------------------------------------
@@ -1890,6 +2007,250 @@ index 7f378c5..f098029 100644
 +    if (ioctl(fd, USBDEVFS_IOCTL, &command) < 0 && errno != EBUSY)
 +        Log::warn("MainAndroid", "Failed to reattach USB interface.");
 +}   // reattachUsb
++
++// ----------------------------------------------------------------------------
++/** Reads the interrupt endpoints of an USB receiver. Several requests are
++ *  always waiting: a cheap receiver has one buffer for all of its gamepads, and
++ *  drops reports nobody asked for. A lost report means that a button stays
++ *  pressed. For the same reason errors have to be repaired, which is usually
++ *  done by the kernel driver. */
++class UsbReader
++{
++private:
++    static const int REQUESTS = 4;
++    struct Endpoint
++    {
++        unsigned int m_address;
++        usbdevfs_urb m_urbs[REQUESTS];
++        std::vector<uint8_t> m_data[REQUESTS];
++        bool m_waiting[REQUESTS];
++        bool m_broken;
++        int m_failures;
++        std::chrono::steady_clock::time_point m_retry;
++    };
++    int m_fd;
++    /** Never resized, because the kernel has pointers to the requests. */
++    std::vector<Endpoint> m_endpoints;
++    // ------------------------------------------------------------------------
++    static bool isWaiting(const Endpoint& e)
++    {
++        return std::find(e.m_waiting, e.m_waiting + REQUESTS, true) !=
++            e.m_waiting + REQUESTS;
++    }
++    // ------------------------------------------------------------------------
++    bool submit(Endpoint& e, int i)
++    {
++        usbdevfs_urb& urb = e.m_urbs[i];
++        urb = {};
++        urb.type = USBDEVFS_URB_TYPE_INTERRUPT;
++        urb.endpoint = (unsigned char)e.m_address;
++        urb.buffer = e.m_data[i].data();
++        urb.buffer_length = (int)e.m_data[i].size();
++        e.m_waiting[i] = ioctl(m_fd, USBDEVFS_SUBMITURB, &urb) == 0;
++        return e.m_waiting[i];
++    }
++    // ------------------------------------------------------------------------
++    void discard(Endpoint& e)
++    {
++        for (int i = 0; i < REQUESTS; i++)
++        {
++            if (e.m_waiting[i])
++                ioctl(m_fd, USBDEVFS_DISCARDURB, &e.m_urbs[i]);
++        }
++    }
++    // ------------------------------------------------------------------------
++    void setBroken(Endpoint& e)
++    {
++        e.m_broken = true;
++        e.m_failures++;
++        e.m_retry = std::chrono::steady_clock::now() +
++            std::chrono::milliseconds(std::min(10 * e.m_failures, 250));
++        discard(e);
++    }
++    // ------------------------------------------------------------------------
++    /** Marks a finished request.
++     *  \return False if there is none. */
++    bool reap(int* endpoint, int* request, bool* gone)
++    {
++        usbdevfs_urb* urb = NULL;
++        if (ioctl(m_fd, USBDEVFS_REAPURBNDELAY, &urb) < 0)
++        {
++            *gone = errno != EAGAIN && errno != EINTR;
++            return false;
++        }
++        for (unsigned n = 0; n < m_endpoints.size(); n++)
++        {
++            for (int i = 0; i < REQUESTS; i++)
++            {
++                if (urb != &m_endpoints[n].m_urbs[i])
++                    continue;
++                m_endpoints[n].m_waiting[i] = false;
++                *endpoint = n;
++                *request = i;
++                return true;
++            }
++        }
++        return false;
++    }
++public:
++    enum Result { NOTHING = -1, GONE = -2, BROKEN = -100 };
++    // ------------------------------------------------------------------------
++    UsbReader(int fd, const std::vector<std::pair<int, int> >& endpoints)
++        : m_fd(fd), m_endpoints(endpoints.size())
++    {
++        for (unsigned n = 0; n < endpoints.size(); n++)
++        {
++            Endpoint& e = m_endpoints[n];
++            e.m_address = endpoints[n].first;
++            e.m_broken = false;
++            e.m_failures = 0;
++            for (int i = 0; i < REQUESTS; i++)
++            {
++                e.m_data[i].resize(endpoints[n].second);
++                e.m_waiting[i] = false;
++            }
++        }
++    }
++    // ------------------------------------------------------------------------
++    /** The kernel must not write to the buffers any more. */
++    ~UsbReader()
++    {
++        bool waiting = false;
++        for (int tries = 0; tries < 100; tries++)
++        {
++            waiting = false;
++            for (Endpoint& e : m_endpoints)
++            {
++                discard(e);
++                waiting |= isWaiting(e);
++            }
++            if (!waiting)
++                break;
++            int n, i;
++            bool gone = false;
++            while (reap(&n, &i, &gone)) {}
++            if (gone)
++                return;
++            usleep(2000);
++        }
++        if (waiting)
++            Log::warn("UsbReader", "Requests are still active.");
++    }
++    // ------------------------------------------------------------------------
++    bool start()
++    {
++        for (Endpoint& e : m_endpoints)
++        {
++            for (int i = 0; i < REQUESTS; i++)
++            {
++                // Some controllers only allow a few requests
++                if (!submit(e, i) && i == 0)
++                {
++                    Log::error("UsbReader", "Can not read: %d.", errno);
++                    return false;
++                }
++            }
++        }
++        return true;
++    }
++    // ------------------------------------------------------------------------
++    /** Waits for the next report.
++     *  \return Endpoint * 65536 + size of the report, BROKEN - endpoint after
++     *  an error, or another Result. */
++    int read(uint8_t* data, int size, int timeout)
++    {
++        for (Endpoint& e : m_endpoints)
++        {
++            if (!e.m_broken)
++                continue;
++            timeout = std::min(timeout, 10);
++            if (isWaiting(e) || std::chrono::steady_clock::now() < e.m_retry)
++                continue;
++            ioctl(m_fd, USBDEVFS_CLEAR_HALT, &e.m_address);
++            for (int i = 0; i < REQUESTS; i++)
++                submit(e, i);
++            e.m_broken = false;
++            if (!isWaiting(e))
++            {
++                setBroken(e);
++                return BROKEN - int(&e - m_endpoints.data());
++            }
++        }
++        int n = 0, i = 0;
++        bool gone = false;
++        if (!reap(&n, &i, &gone))
++        {
++            if (gone)
++                return GONE;
++            pollfd p = { m_fd, POLLOUT, 0 };
++            poll(&p, 1, timeout);
++            if (!reap(&n, &i, &gone))
++                return gone ? GONE : NOTHING;
++        }
++        Endpoint& e = m_endpoints[n];
++        const int status = e.m_urbs[i].status;
++        if (status == -ENODEV || status == -ESHUTDOWN)
++            return GONE;
++        // Requests stopped by setBroken
++        if (e.m_broken)
++            return NOTHING;
++        if (status != 0)
++        {
++            Log::warn("UsbReader", "Endpoint %x: error %d.", e.m_address,
++                status);
++            setBroken(e);
++            return BROKEN - n;
++        }
++        e.m_failures = 0;
++        const int length = std::min(size, (int)e.m_urbs[i].actual_length);
++        std::copy_n(e.m_data[i].data(), length, data);
++        if (!submit(e, i) && !isWaiting(e))
++            setBroken(e);
++        return n << 16 | length;
++    }
++};   // UsbReader
++
++// ----------------------------------------------------------------------------
++extern "C" JNIEXPORT jlong JNICALL startUsbReader(JNIEnv* env, jclass cls,
++    jint fd, jintArray endpoints, jintArray sizes)
++{
++    std::vector<jint> e(env->GetArrayLength(endpoints));
++    std::vector<jint> s(e.size());
++    env->GetIntArrayRegion(endpoints, 0, (jsize)e.size(), e.data());
++    env->GetIntArrayRegion(sizes, 0, (jsize)s.size(), s.data());
++    std::vector<std::pair<int, int> > all;
++    for (unsigned i = 0; i < e.size(); i++)
++        all.emplace_back(e[i], s[i]);
++    UsbReader* reader = new UsbReader(fd, all);
++    if (!reader->start())
++    {
++        delete reader;
++        reader = NULL;
++    }
++    return (jlong)(intptr_t)reader;
++}   // startUsbReader
++
++// ----------------------------------------------------------------------------
++extern "C" JNIEXPORT jint JNICALL readUsb(JNIEnv* env, jclass cls,
++    jlong reader, jbyteArray data, jint timeout)
++{
++    uint8_t buffer[4096];
++    int size = std::min((int)env->GetArrayLength(data), (int)sizeof(buffer));
++    int result = ((UsbReader*)(intptr_t)reader)->read(buffer, size, timeout);
++    if (result >= 0)
++    {
++        env->SetByteArrayRegion(data, 0, result & 0xFFFF,
++            (const jbyte*)buffer);
++    }
++    return result;
++}   // readUsb
++
++// ----------------------------------------------------------------------------
++extern "C" JNIEXPORT void JNICALL stopUsbReader(JNIEnv* env, jclass cls,
++                                                jlong reader)
++{
++    delete (UsbReader*)(intptr_t)reader;
++}   // stopUsbReader
 +
 +// ----------------------------------------------------------------------------
 +/** Finds gamepads which share one receiver, see UsbGamepads.java. */
@@ -1910,17 +2271,20 @@ index 7f378c5..f098029 100644
  extern int android_main(int argc, char *argv[]);
  
  extern "C" JNIEXPORT void JNICALL debugMsg(JNIEnv* env, jclass cls, jstring msg);
-@@ -51,7 +84,8 @@ void registering_natives()
+@@ -51,7 +333,11 @@ void registering_natives()
          { "debugMsg",           "(Ljava/lang/String;)V", (void*)&debugMsg },
          { "handlePadding",      "(Z)V", (void*)&handlePadding },
          { "addDNSSrvRecords",   "(Ljava/lang/String;I)V", (void*)&addDNSSrvRecords },
 -        { "pauseRenderingJNI",   "()V", (void*)&pauseRenderingJNI }
 +        { "pauseRenderingJNI",   "()V", (void*)&pauseRenderingJNI },
-+        { "reattachUsb",         "(II)V", (void*)&reattachUsb }
++        { "reattachUsb",         "(II)V", (void*)&reattachUsb },
++        { "startUsbReader",      "(I[I[I)J", (void*)&startUsbReader },
++        { "readUsb",             "(J[BI)I", (void*)&readUsb },
++        { "stopUsbReader",       "(J)V", (void*)&stopUsbReader }
      };
      JNIEnv* env = (JNIEnv*)SDL_AndroidGetJNIEnv();
      assert(env);
-@@ -119,8 +153,13 @@ void override_default_params_for_mobile()
+@@ -119,8 +405,13 @@ void override_default_params_for_mobile()
      // Disable light scattering for better performance
      UserConfigParams::m_light_scatter = false;
  
@@ -1936,7 +2300,7 @@ index 7f378c5..f098029 100644
  
  #ifdef ANDROID
      // For usage in StringUtils::getUserAgentString
-@@ -202,6 +241,11 @@ void override_default_params_for_mobile()
+@@ -202,6 +493,11 @@ void override_default_params_for_mobile()
      }
      
      int total_memory = ceilf((float)(SDL_GetSystemRAM()) / 1024);
@@ -2165,6 +2529,50 @@ index ccd4a46..3b7f36e 100644
  #endif
  
      player->incrementUseFrequency();
+diff --git a/src/states_screens/race_result_gui.cpp b/src/states_screens/race_result_gui.cpp
+index 73fa107..8c245c7 100644
+--- a/src/states_screens/race_result_gui.cpp
++++ b/src/states_screens/race_result_gui.cpp
+@@ -1009,6 +1009,8 @@ void RaceResultGUI::determineTableLayout()
+     // If there are too many karts, reduce size between rows
+     if (m_distance_between_rows * num_karts > height)
+         m_distance_between_rows = height / num_karts;
++    m_row_font_scale = std::min(1.0f,
++        (float)m_distance_between_rows / std::max(1u, r.Height));
+ 
+     m_width_icon = std::min((int)(table_area->m_h / num_karts),
+                                    GUIEngine::getFontHeight());
+@@ -1424,6 +1426,8 @@ void RaceResultGUI::displayOneEntry(unsigned int x, unsigned int y,
+     unsigned int n, bool display_points)
+ {
+ #ifndef SERVER_ONLY
++    const float font_scale = m_font->getScale();
++    m_font->setScale(font_scale * m_row_font_scale);
+     RowInfo *ri = &(m_all_row_infos[n]);
+     video::SColor color = ri->m_is_player_kart
+         ? video::SColor(255, 255, 0, 0)
+@@ -1541,6 +1545,7 @@ void RaceResultGUI::displayOneEntry(unsigned int x, unsigned int y,
+         m_font->draw(point_inc_string, dest_rect, color, false, false, NULL,
+             true /* ignoreRTL */);
+     }
++    m_font->setScale(font_scale);
+ #endif
+ }   // displayOneEntry
+ 
+diff --git a/src/states_screens/race_result_gui.hpp b/src/states_screens/race_result_gui.hpp
+index e6b3b28..eb2a217 100644
+--- a/src/states_screens/race_result_gui.hpp
++++ b/src/states_screens/race_result_gui.hpp
+@@ -171,6 +171,9 @@ private:
+     /** The font to use. */
+     gui::ScalableFont         *m_font;
+ 
++    /** Reduces the font size if there are too many rows. */
++    float                      m_row_font_scale = 1.0f;
++
+     /** True if a GP position was changed. If not, the point increase
+      *  animation can be skipped. */
+     bool                       m_gp_position_was_changed;
 diff --git a/src/states_screens/race_setup_screen.cpp b/src/states_screens/race_setup_screen.cpp
 index 26603ef..6cb682a 100644
 --- a/src/states_screens/race_setup_screen.cpp
