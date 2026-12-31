@@ -1,10 +1,10 @@
 # TV Racing
 
+**Türkçe** | [English](README.en.md) | [Deutsch](README.de.md)
+
 Android TV ve Google TV için, oyun kumandasıyla (konsolla) oynanan 3D araba yarışı. Tek kişi sanal rakiplere karşı ya da iki kişi aynı televizyonda bölünmüş ekranda oynar. İnternet gerekmez, reklam ve satın alma yoktur.
 
 SuperTuxKart tabanlı, **resmî olmayan** bir Android TV sürümüdür. Oyunun kendisi [SuperTuxKart 1.5](https://github.com/supertuxkart/stk-code/tree/1.5)'tir; bu depo TV'ye özel değişiklikleri ve derleme betiğini içerir.
-
-*[English summary](#english)*
 
 | Ana menü | Tek oyuncu | İki oyuncu |
 | --- | --- | --- |
@@ -194,16 +194,3 @@ Güncellemelerin eski sürümün üzerine kurulabilmesi için APK hep aynı anah
 - **APK'nın kaynağı:** `build.sh` içinde sabitlenen SuperTuxKart commit'i, bağımlılık ve varlık arşivleri ile `patches/` klasörü. Her sürümün kaynağı kendi etiketindedir.
 
 TV Racing, SuperTuxKart ekibinin resmî bir sürümü değildir ve onlar tarafından desteklenmez. Bu sürümle ilgili sorunları SuperTuxKart'a değil buraya bildir. Yazılım garantisiz sunulur.
-
-## English
-
-**TV Racing** is an unofficial Android TV / Google TV build of [SuperTuxKart 1.5](https://github.com/supertuxkart/stk-code/tree/1.5), made for game controllers. It is not affiliated with or endorsed by the SuperTuxKart team. It works offline, with no ads or purchases.
-
-- **Install:** download the latest APK from [Releases](../../releases/latest) and sideload it (USB stick with a file manager, or `adb install -r`). Requires Android 5.0 or later. Install updates over the old version.
-- **Single player:** *Singleplayer* → kart → race type → track. Up to 29 AI opponents, 5 by default.
-- **Two players:** *Splitscreen Multiplayer*, then each player presses **A** on their own controller. Up to 28 AI opponents, none by default.
-- **Two gamepads on one 2.4G USB receiver** work as two players: select **OK** when Android asks for access to the USB device.
-- **Controls (Xbox layout):** stick or D-pad to steer, A accelerate, B brake, X use item, Y look back, LB nitro, RB drift, Back rescue, Start pause. They can be changed in *Options > Controls*.
-- **Tested with** an unbranded pair of 2.4G gamepads. Xbox, PlayStation and 8BitDo controllers are expected to work but have not been tested. Samsung (Tizen), LG (webOS), Apple TV and Roku are not supported.
-- **Build:** run `build.sh` on Linux or WSL2; see [Kaynaktan derleme](#kaynaktan-derleme) for packages and signing variables.
-- **License:** code, patch and scripts are GPLv3. Game assets keep their own free licenses, listed in the asset folders and `CREDITS` inside the APK.
