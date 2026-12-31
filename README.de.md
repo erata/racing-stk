@@ -26,7 +26,7 @@ Dies ist eine **inoffizielle** Android-TV-Version auf Basis von SuperTuxKart. Da
    - **Vom Computer aus:** Schalte in den Entwickleroptionen des Fernsehers das Debugging über das Netzwerk ein und führe dann aus:
      ```bash
      adb connect TV_IP_ADRESSE
-     adb install -r TV-Racing-1.4.0.apk
+     adb install -r TV-Racing-1.4.1.apk
      ```
 3. Öffne **TV Racing** auf dem Startbildschirm. Beim ersten Start werden die Spieldaten einmalig vorbereitet, das kann etwas dauern.
 
@@ -44,7 +44,7 @@ Android erkennt einen solchen Empfänger oft nur als einen Controller. Deshalb l
 
 1. Wähle im Hauptmenü **Splitscreen-Mehrspieler**.
 2. Der Fernseher fragt, ob die App auf das USB-Gerät zugreifen darf. Zuerst ist **Abbrechen** ausgewählt; drücke nach rechts und wähle **OK**.
-3. Unten auf dem Bildschirm erscheint „2 gamepads ready“. Falls nicht, steht dort, warum der zweite Controller nicht gefunden wurde. Diese Meldungen gibt es nur auf Türkisch und Englisch.
+3. Unten auf dem Bildschirm erscheint „2 Controller bereit“. Falls nicht, steht dort, warum der zweite Controller nicht gefunden wurde.
 
 Lehnst du versehentlich ab, wirst du noch einmal gefragt. Danach genügt es, ins Menü zurückzugehen und den Punkt erneut zu öffnen. Wird der Empfänger abgezogen und wieder eingesteckt, fragt der Fernseher erneut.
 
@@ -128,7 +128,7 @@ Das Schraubenschlüssel-Symbol unten im Hauptmenü öffnet die **Einstellungen**
 | --- | --- |
 | Der Controller reagiert nicht | Prüfe, ob er eingeschaltet und die Batterie voll ist, stecke den Empfänger neu ein und starte das Spiel neu. |
 | Zwei Controller steuern dasselbe Kart oder der zweite geht nicht | Öffne **Splitscreen-Mehrspieler** erneut und wähle bei der USB-Abfrage **OK**. |
-| „Gamepad connection renewed“ erscheint | Die Verbindung zum Empfänger war gestört und wurde automatisch wiederhergestellt. Passiert das oft, wechsle die Batterie, geh näher an den Empfänger oder nimm einen anderen USB-Anschluss. |
+| „Controller-Verbindung erneuert“ erscheint | Die Verbindung zum Empfänger war gestört und wurde automatisch wiederhergestellt. Passiert das oft, wechsle die Batterie, geh näher an den Empfänger oder nimm einen anderen USB-Anschluss. |
 | Die Tasten machen das Falsche | Ändere sie unter **Einstellungen > Steuerung**. |
 | Das Spiel ruckelt | Verringere zuerst die Zahl der Gegner, dann die Qualität unter **Einstellungen > Grafik**. |
 | Es gibt keine Gegner | Erhöhe auf der Streckenseite die **Anzahl der KI-Karts**. Rennen zu zweit starten absichtlich ohne Gegner. |
@@ -156,7 +156,7 @@ Bleibt das Problem bestehen, beschreibe es unter [Issues](../../issues) und nenn
 - Controller erhalten auch dann eine Standardbelegung, wenn Android einige ihrer Tasten nicht meldet.
 - Markenlose Controller, die keine Tastennamen melden, werden erkannt.
 - Zwei Controller an einem gemeinsamen USB-Empfänger funktionieren als zwei Spieler.
-- Schlägt das Lesen eines gemeinsamen USB-Empfängers fehl, werden gedrückte Tasten losgelassen und die Verbindung automatisch erneuert (es erscheint „Gamepad connection renewed“).
+- Schlägt das Lesen eines gemeinsamen USB-Empfängers fehl, werden gedrückte Tasten losgelassen und die Verbindung automatisch erneuert (es erscheint „Controller-Verbindung erneuert“).
 - Einzelrennen starten mit 5 zufälligen Gegnern, die gewählte Anzahl wird gespeichert. Rennen zu zweit starten ohne Gegner. Das normale Rennen ist immer vorausgewählt.
 - Die Zahl der Runden und Gegner ändert sich direkt mit links/rechts.
 - Festgefahrene Karts werden automatisch gerettet: Versucht jemand zu fahren, aber das Kart bewegt sich etwa 2,5 Sekunden lang nicht oder kommt 12 Sekunden lang nicht auf die Straße zurück, setzt der Vogel es auf die Strecke. **Select** macht das sofort.
@@ -166,6 +166,7 @@ Bleibt das Problem bestehen, beschreibe es unter [Issues](../../issues) und nenn
 - Beim ersten Start gibt es keine Fragen zu Internet, Tutorial oder Touch-Steuerung; das Internet ist anfangs ausgeschaltet.
 - Behoben: Der erste Druck auf das Gas nach dem Start wurde nicht erkannt.
 - Auf Fernsehern mit weniger als 4 GB Speicher ist die erweiterte Beleuchtung anfangs aus.
+- Controller-Meldungen erscheinen in der Sprache des Spiels (Deutsch, Englisch, Türkisch; sonst Englisch).
 - Eigene App-ID (`org.tvracing.stk`), eigener Name und eigenes TV-Banner.
 
 ## Aus dem Quellcode bauen
@@ -180,7 +181,7 @@ keytool -genkeypair -keystore release.jks -alias tvracing -keyalg RSA -keysize 3
 
 export ANDROID_SDK=$HOME/Android/Sdk
 export STK_KEYSTORE=$PWD/release.jks STK_STOREPASS=DEIN_PASSWORT
-bash build.sh        # Ergebnis: dist/TV-Racing-1.4.0.apk
+bash build.sh        # Ergebnis: dist/TV-Racing-1.4.1.apk
 ```
 
 Windows-Ordner im `PATH` von WSL machen CMake sehr langsam, deshalb setzt das Skript einen eigenen `PATH`.

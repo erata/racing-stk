@@ -162,10 +162,10 @@ index 92c3f7d..a64b3d4 100755
              echo "Compiling $ARCH_OPTION libadrenotools"
              mkdir -p "$DIRNAME/deps-$ARCH_OPTION/libadrenotools"
 diff --git a/android/src/main/java/SuperTuxKartActivity.java b/android/src/main/java/SuperTuxKartActivity.java
-index 189b24c..4051321 100644
+index 189b24c..e553bee 100644
 --- a/android/src/main/java/SuperTuxKartActivity.java
 +++ b/android/src/main/java/SuperTuxKartActivity.java
-@@ -86,6 +86,42 @@ public class SuperTuxKartActivity extends SDLActivity
+@@ -86,6 +86,48 @@ public class SuperTuxKartActivity extends SDLActivity
      // ------------------------------------------------------------------------
      private native static void pauseRenderingJNI();
      // ------------------------------------------------------------------------
@@ -191,6 +191,12 @@ index 189b24c..4051321 100644
 +            m_usb_gamepads.search();
 +    }
 +    // ------------------------------------------------------------------------
++    /** Called when the game loads a language. */
++    public void setGameLanguage(String language)
++    {
++        UsbGamepads.setLanguage(language);
++    }
++    // ------------------------------------------------------------------------
 +    @Override
 +    public void onResume()
 +    {
@@ -208,7 +214,7 @@ index 189b24c..4051321 100644
      private void showExtractProgressPrivate()
      {
          WindowManager wm =
-@@ -191,6 +227,7 @@ public class SuperTuxKartActivity extends SDLActivity
+@@ -191,6 +233,7 @@ public class SuperTuxKartActivity extends SDLActivity
      public void onCreate(Bundle instance)
      {
          super.onCreate(instance);
@@ -216,7 +222,7 @@ index 189b24c..4051321 100644
          m_keyboard_height = new AtomicInteger();
          m_moved_height = new AtomicInteger();
          m_progress_dialog = null;
-@@ -283,6 +320,7 @@ public class SuperTuxKartActivity extends SDLActivity
+@@ -283,6 +326,7 @@ public class SuperTuxKartActivity extends SDLActivity
      @Override
      public void onPause()
      {
@@ -226,10 +232,10 @@ index 189b24c..4051321 100644
          if (SDLActivity.mSDLThread != null)
 diff --git a/android/src/main/java/UsbGamepads.java b/android/src/main/java/UsbGamepads.java
 new file mode 100644
-index 0000000..cd90aa1
+index 0000000..ea1a357
 --- /dev/null
 +++ b/android/src/main/java/UsbGamepads.java
-@@ -0,0 +1,1017 @@
+@@ -0,0 +1,1040 @@
 +package org.supertuxkart.stk_dbg;
 +
 +import org.libsdl.app.SDLControllerManager;
@@ -373,6 +379,8 @@ index 0000000..cd90aa1
 +    private boolean m_resumed, m_wanted, m_repeated, m_report;
 +    /** Why a receiver can not be used. */
 +    private String m_problem = "";
++    /** Language code of the messages. */
++    private static volatile String s_language = "en";
 +    private int m_next_id = FIRST_ID;
 +    /** When the last message about an USB error was shown. */
 +    private long m_repaired;
@@ -476,9 +484,12 @@ index 0000000..cd90aa1
 +                PendingIntent.FLAG_MUTABLE : 0;
 +            m_manager.requestPermission(device, PendingIntent
 +                .getBroadcast(m_activity, 0, intent, flags));
-+            showText(isTurkish() ?
-+                "\u0130ki konsol i\u00e7in sa\u011fdaki d\u00fc\u011fmeyi (Tamam) se\u00e7in" :
-+                "Choose the right button (OK) to use two gamepads");
++            // The question uses the language of the TV, not that of the game
++            String ok = m_activity.getString(android.R.string.ok);
++            showText(translate(
++                "Choose the right button (" + ok + ") to use two gamepads",
++                "\u0130ki konsol i\u00e7in sa\u011fdaki d\u00fc\u011fmeyi (" + ok + ") se\u00e7in",
++                "F\u00fcr zwei Controller rechts (" + ok + ") w\u00e4hlen"));
 +            return true;
 +        }
 +        return false;
@@ -503,30 +514,42 @@ index 0000000..cd90aa1
 +                countDevices(input.getVendorId(), input.getProductId()) > 0))
 +                other++;
 +        }
-+        boolean turkish = isTurkish();
 +        String text;
 +        if (own + other >= 2)
 +        {
 +            if (own == 0)
 +                return;
-+            text = turkish ? (own + other) + " konsol haz\u0131r" :
-+                (own + other) + " gamepads ready";
++            text = (own + other) + translate(" gamepads ready",
++                " konsol haz\u0131r", " Controller bereit");
 +        }
 +        else
 +        {
 +            String reason = !m_problem.isEmpty() ? m_problem :
-+                m_manager == null ? "no USB" :
-+                m_manager.getDeviceList().isEmpty() ? "no USB devices" :
-+                "gamepads: " + (own + other);
-+            text = (turkish ? "\u0130kinci konsol bulunamad\u0131" :
-+                "No second gamepad found") + " (" + reason + ")";
++                m_manager == null ?
++                translate("no USB", "USB yok", "kein USB") :
++                m_manager.getDeviceList().isEmpty() ?
++                translate("no USB devices", "USB ayg\u0131t\u0131 yok",
++                    "keine USB-Ger\u00e4te") :
++                translate("gamepads: ", "konsol say\u0131s\u0131: ",
++                    "Controller: ") + (own + other);
++            text = translate("No second gamepad found",
++                "\u0130kinci konsol bulunamad\u0131",
++                "Kein zweiter Controller gefunden") + " (" + reason + ")";
 +        }
 +        showText(text);
 +    }
 +    // ------------------------------------------------------------------------
-+    private static boolean isTurkish()
++    /** The language chosen in the game, which can differ from the TV. */
++    static void setLanguage(String language)
 +    {
-+        return Locale.getDefault().getLanguage().equals("tr");
++        s_language = language;
++    }
++    // ------------------------------------------------------------------------
++    private static String translate(String english, String turkish,
++                                    String german)
++    {
++        return s_language.equals("tr") ? turkish :
++            s_language.equals("de") ? german : english;
 +    }
 +    // ------------------------------------------------------------------------
 +    private void showText(final String text)
@@ -553,7 +576,8 @@ index 0000000..cd90aa1
 +                (UsbDevice)intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
 +            openAll();
 +            if (asked != null && !m_manager.hasPermission(asked))
-+                m_problem = "no permission " + getKey(asked);
++                m_problem = translate("no permission ", "izin yok ",
++                    "keine Erlaubnis ") + getKey(asked);
 +            // "Cancel" is focused first, so it is easily pressed by mistake
 +            if (asked != null && !m_manager.hasPermission(asked) && !m_repeated)
 +            {
@@ -692,7 +716,8 @@ index 0000000..cd90aa1
 +        r.m_connection = m_manager.openDevice(device);
 +        if (r.m_connection == null)
 +        {
-+            m_problem = "can not open " + getKey(device);
++            m_problem = translate("can not open ", "a\u00e7\u0131lamad\u0131 ",
++                "nicht lesbar ") + getKey(device);
 +            return;
 +        }
 +        boolean complete = true;
@@ -731,8 +756,11 @@ index 0000000..cd90aa1
 +            for (Port port : r.m_ports)
 +                giveBack(r, port.m_interface);
 +            r.m_connection.close();
-+            m_problem = getKey(device) + (complete ? " has " + count :
-+                " can not be read");
++            m_problem = getKey(device) + ": " + (complete ?
++                translate("gamepads: ", "konsol say\u0131s\u0131: ",
++                    "Controller: ") + count :
++                translate("can not be read", "okunamad\u0131",
++                    "nicht lesbar"));
 +            // Don't ask for this kind of gamepad again
 +            if (complete)
 +                getPrefs().edit().putBoolean(getKey(device), true).apply();
@@ -932,8 +960,9 @@ index 0000000..cd90aa1
 +        if (m_repaired != 0 && now - m_repaired < 60000)
 +            return;
 +        m_repaired = now;
-+        showText(isTurkish() ? "Konsol ba\u011flant\u0131s\u0131 yenilendi" :
-+            "Gamepad connection renewed");
++        showText(translate("Gamepad connection renewed",
++            "Konsol ba\u011flant\u0131s\u0131 yenilendi",
++            "Controller-Verbindung erneuert"));
 +    }
 +    // ------------------------------------------------------------------------
 +    /** Opens a receiver again which only reports errors. */
@@ -1977,10 +2006,10 @@ index 5bd1979..ab321a6 100644
                  // doesn't have
                  android_tv = SDL_IsAndroidTV();
 diff --git a/src/main_android.cpp b/src/main_android.cpp
-index 7f378c5..169bee1 100644
+index 7f378c5..d3aeac5 100644
 --- a/src/main_android.cpp
 +++ b/src/main_android.cpp
-@@ -27,8 +27,290 @@
+@@ -27,8 +27,309 @@
  #include "SDL_stdinc.h"
  #include "SDL_system.h"
  #include <jni.h>
@@ -2268,10 +2297,29 @@ index 7f378c5..169bee1 100644
 +    env->DeleteLocalRef(activity);
 +}   // searchUsbGamepads
 +
++// ----------------------------------------------------------------------------
++/** Shows the messages of UsbGamepads.java in the language of the game. */
++void setGameLanguage(const std::string& language)
++{
++    JNIEnv* env = (JNIEnv*)SDL_AndroidGetJNIEnv();
++    jobject activity = (jobject)SDL_AndroidGetActivity();
++    if (env == NULL || activity == NULL)
++        return;
++    jclass clazz = env->GetObjectClass(activity);
++    jmethodID method_id = env->GetMethodID(clazz, "setGameLanguage",
++        "(Ljava/lang/String;)V");
++    jstring text = env->NewStringUTF(language.c_str());
++    if (method_id != NULL && text != NULL)
++        env->CallVoidMethod(activity, method_id, text);
++    env->DeleteLocalRef(text);
++    env->DeleteLocalRef(clazz);
++    env->DeleteLocalRef(activity);
++}   // setGameLanguage
++
  extern int android_main(int argc, char *argv[]);
  
  extern "C" JNIEXPORT void JNICALL debugMsg(JNIEnv* env, jclass cls, jstring msg);
-@@ -51,7 +333,11 @@ void registering_natives()
+@@ -51,7 +352,11 @@ void registering_natives()
          { "debugMsg",           "(Ljava/lang/String;)V", (void*)&debugMsg },
          { "handlePadding",      "(Z)V", (void*)&handlePadding },
          { "addDNSSrvRecords",   "(Ljava/lang/String;I)V", (void*)&addDNSSrvRecords },
@@ -2284,7 +2332,7 @@ index 7f378c5..169bee1 100644
      };
      JNIEnv* env = (JNIEnv*)SDL_AndroidGetJNIEnv();
      assert(env);
-@@ -119,8 +405,13 @@ void override_default_params_for_mobile()
+@@ -119,8 +424,13 @@ void override_default_params_for_mobile()
      // Disable light scattering for better performance
      UserConfigParams::m_light_scatter = false;
  
@@ -2300,7 +2348,7 @@ index 7f378c5..169bee1 100644
  
  #ifdef ANDROID
      // For usage in StringUtils::getUserAgentString
-@@ -202,6 +493,11 @@ void override_default_params_for_mobile()
+@@ -202,6 +512,11 @@ void override_default_params_for_mobile()
      }
      
      int total_memory = ceilf((float)(SDL_GetSystemRAM()) / 1024);
@@ -2757,3 +2805,28 @@ index bd996d7..3121088 100644
  
      // Reset GP list everytime (accounts for locking changes, etc.)
      gps_widget->clearItems();
+diff --git a/src/utils/translation.cpp b/src/utils/translation.cpp
+index de7af7d..b8fba7e 100644
+--- a/src/utils/translation.cpp
++++ b/src/utils/translation.cpp
+@@ -72,6 +72,10 @@ extern "C" {
+ // Define TEST_BIDI to force right-to-left style for all languages
+ //#define TEST_BIDI
+ 
++#ifdef ANDROID
++extern void setGameLanguage(const std::string& language);
++#endif
++
+ Translations* translations = NULL;
+ 
+ #ifdef LINUX // m_debug
+@@ -578,6 +582,9 @@ end:
+         m_dictionary = &m_dictionary_manager.get_dictionary();
+     }
+ 
++#ifdef ANDROID
++    setGameLanguage(m_current_language_name_code);
++#endif
+ #endif
+ }   // Translations
+ 

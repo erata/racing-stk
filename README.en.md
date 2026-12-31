@@ -26,7 +26,7 @@ This is an **unofficial** Android TV build based on SuperTuxKart. The game itsel
    - **From a computer:** turn on network debugging in the TV's developer options, then run:
      ```bash
      adb connect TV_IP_ADDRESS
-     adb install -r TV-Racing-1.4.0.apk
+     adb install -r TV-Racing-1.4.1.apk
      ```
 3. Open **TV Racing** from the TV home screen. The game data is prepared once on first start, which can take a while.
 
@@ -166,6 +166,7 @@ If the problem remains, describe it in [Issues](../../issues) with your TV and c
 - No questions about internet access, tutorial or touch controls on first start; internet access is off by default.
 - Fixed: the first press of accelerate after the start was not recognized.
 - Advanced lighting is off by default on TVs with less than 4 GB of memory.
+- Controller messages use the language of the game (English, Turkish, German; English for all others).
 - Separate application ID (`org.tvracing.stk`), name and TV banner.
 
 ## Building from source
@@ -180,7 +181,7 @@ keytool -genkeypair -keystore release.jks -alias tvracing -keyalg RSA -keysize 3
 
 export ANDROID_SDK=$HOME/Android/Sdk
 export STK_KEYSTORE=$PWD/release.jks STK_STOREPASS=YOUR_PASSWORD
-bash build.sh        # result: dist/TV-Racing-1.4.0.apk
+bash build.sh        # result: dist/TV-Racing-1.4.1.apk
 ```
 
 Windows folders in the WSL `PATH` make CMake very slow, so the script sets its own `PATH`.

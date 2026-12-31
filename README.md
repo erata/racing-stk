@@ -26,7 +26,7 @@ SuperTuxKart tabanlı, **resmî olmayan** bir Android TV sürümüdür. Oyunun k
    - **Bilgisayardan:** TV'nin geliştirici seçeneklerinden ağ üzerinden hata ayıklamayı aç, sonra şunları çalıştır:
      ```bash
      adb connect TV_IP_ADRESI
-     adb install -r TV-Racing-1.4.0.apk
+     adb install -r TV-Racing-1.4.1.apk
      ```
 3. TV ana ekranından **TV Racing**'i aç. İlk açılışta oyun verileri bir kez hazırlanır, bu biraz sürebilir.
 
@@ -166,6 +166,7 @@ Sorun sürerse [Issues](../../issues) bölümüne TV modelini, konsol modelini v
 - İlk açılışta internet izni, öğretici ve dokunmatik ayar soruları çıkmaz; internet kapalı başlar.
 - Yarış başladıktan sonraki ilk gaz basışının algılanmaması düzeltildi.
 - 4 GB'tan az bellekli TV'lerde gelişmiş ışıklandırma kapalı başlar.
+- Konsol mesajları oyunun diliyle çıkar (Türkçe, İngilizce, Almanca; diğer dillerde İngilizce).
 - Ayrı uygulama kimliği (`org.tvracing.stk`), adı ve TV afişi vardır.
 
 ## Kaynaktan derleme
@@ -180,7 +181,7 @@ keytool -genkeypair -keystore release.jks -alias tvracing -keyalg RSA -keysize 3
 
 export ANDROID_SDK=$HOME/Android/Sdk
 export STK_KEYSTORE=$PWD/release.jks STK_STOREPASS=PAROLAN
-bash build.sh        # sonuç: dist/TV-Racing-1.4.0.apk
+bash build.sh        # sonuç: dist/TV-Racing-1.4.1.apk
 ```
 
 WSL'de Windows yollarının `PATH` içinde olması CMake'i çok yavaşlatır; betik bu yüzden kendi `PATH` değerini kullanır.
