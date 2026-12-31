@@ -4,7 +4,7 @@
 
 Android TV ve Google TV için, oyun kumandasıyla (konsolla) oynanan 3D araba yarışı. Tek kişi sanal rakiplere karşı ya da iki kişi aynı televizyonda bölünmüş ekranda oynar. İnternet gerekmez, reklam ve satın alma yoktur.
 
-SuperTuxKart tabanlı, **resmî olmayan** bir Android TV sürümüdür. Oyunun kendisi [SuperTuxKart 1.5](https://github.com/supertuxkart/stk-code/tree/1.5)'tir; bu depo TV'ye özel değişiklikleri ve derleme betiğini içerir.
+SuperTuxKart tabanlı, **resmî olmayan** bir Android TV sürümüdür. Oyunun kendisi [SuperTuxKart](https://github.com/supertuxkart/stk-code/tree/1.5)'tır (temel alınan SuperTuxKart sürümü 1.5; TV Racing'in kendi sürüm numarası ayrıdır). Bu depo TV'ye özel değişiklikleri ve derleme betiğini içerir.
 
 | Ana menü | Tek oyuncu | İki oyuncu |
 | --- | --- | --- |
@@ -57,7 +57,7 @@ Yanlışlıkla reddedersen bir kez daha sorulur. Sonra menüye dönüp yeniden g
 5. İstersen **Tur sayısı** ve **Yapay zeka araç sayısı** ayarlarını sağa/sola basarak değiştir.
 6. Aşağı inip **Yarışı Başlat**'ı seç.
 
-İlk kurulumda rastgele seçilen 5 sanal rakip vardır. Sayı 29'a kadar çıkar, yani seninle birlikte 30 araç yarışır. Seçtiğin sayı sonraki yarışlarda da geçerli kalır.
+İlk kurulumda rastgele seçilen 5 sanal rakip vardır. Seçtiğin sayı sonraki yarışlarda da geçerli kalır.
 
 ## İki kişi oynama
 
@@ -66,7 +66,7 @@ Yanlışlıkla reddedersen bir kez daha sorulur. Sonra menüye dönüp yeniden g
 3. İki oyuncu da arabasını seçip onaylar.
 4. Kalan menüleri **ilk katılan oyuncu** yönetir: yarış türü, pist, **Yarışı Başlat**.
 
-Yalnızca iki oyuncu yarışır. Rakip istersen pist ekranından en çok 28 sanal araç ekleyebilirsin. Ekran üst/alt olarak bölünür.
+Yalnızca iki oyuncu yarışır. Rakip istersen pist ekranından sanal araç ekleyebilirsin. Ekran üst/alt olarak bölünür.
 
 ## Tuşlar
 
@@ -157,7 +157,7 @@ Sorun sürerse [Issues](../../issues) bölümüne TV modelini, konsol modelini v
 - Tuş adlarını bildirmeyen markasız kumandalar tanınır.
 - Tek USB alıcısını paylaşan iki kumanda iki ayrı oyuncu olarak kullanılabilir.
 - Paylaşılan USB alıcısında okuma hatası olursa basılı kalan tuşlar bırakılır ve bağlantı kendiliğinden yenilenir (ekranda "Konsol bağlantısı yenilendi" yazar).
-- Tek oyunculu yarış 5 rastgele sanal rakiple başlar, seçilen sayı (en çok 29) hatırlanır. İki oyunculu yarış rakipsiz başlar. Oyun kipi olarak hep normal yarış seçili gelir.
+- Tek oyunculu yarış 5 rastgele sanal rakiple başlar, seçilen sayı hatırlanır. İki oyunculu yarış rakipsiz başlar. Oyun kipi olarak hep normal yarış seçili gelir.
 - Pist ekranındaki tur ve rakip sayısı sağa/sola basınca hemen değişir.
 - Sıkışan araç kendiliğinden kurtarılır: oyuncu sürmeye çalıştığı hâlde araç yaklaşık 2,5 saniye yerinden kıpırdamazsa ya da 12 saniye yola dönemezse kuş aracı piste geri koyar. **Select** tuşu bunu hemen yapar.
 - Yarış başlamadan basılı tutulan gaz tuşu yarış başlayınca geçerli olur; tuşu bırakıp yeniden basmak gerekmez.

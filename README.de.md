@@ -4,7 +4,7 @@
 
 Ein 3D-Kartrennspiel für Android TV und Google TV, gespielt mit Gamecontrollern. Eine Person fährt gegen Computergegner, oder zwei Personen spielen am selben Fernseher im geteilten Bildschirm. Das Spiel braucht kein Internet und enthält weder Werbung noch Käufe.
 
-Dies ist eine **inoffizielle** Android-TV-Version auf Basis von SuperTuxKart. Das Spiel selbst ist [SuperTuxKart 1.5](https://github.com/supertuxkart/stk-code/tree/1.5); dieses Repository enthält die Anpassungen für Fernseher und das Build-Skript.
+Dies ist eine **inoffizielle** Android-TV-Version auf Basis von SuperTuxKart. Das Spiel selbst ist [SuperTuxKart](https://github.com/supertuxkart/stk-code/tree/1.5) (Grundlage ist SuperTuxKart-Version 1.5; TV Racing hat eigene Versionsnummern). Dieses Repository enthält die Anpassungen für Fernseher und das Build-Skript.
 
 | Hauptmenü | Einzelspieler | Zwei Spieler |
 | --- | --- | --- |
@@ -57,7 +57,7 @@ Lehnst du versehentlich ab, wirst du noch einmal gefragt. Danach genügt es, ins
 5. Ändere bei Bedarf **Anzahl der Runden** und **Anzahl der KI-Karts** mit links/rechts.
 6. Gehe nach unten und wähle **Rennen starten**.
 
-Nach der ersten Installation gibt es 5 zufällig ausgewählte Gegner. Möglich sind bis zu 29, zusammen mit dir also 30 Karts. Die gewählte Anzahl bleibt für spätere Rennen gespeichert.
+Nach der ersten Installation gibt es 5 zufällig ausgewählte Gegner. Die gewählte Anzahl bleibt für spätere Rennen gespeichert.
 
 ## Zu zweit spielen
 
@@ -66,7 +66,7 @@ Nach der ersten Installation gibt es 5 zufällig ausgewählte Gegner. Möglich s
 3. Beide wählen und bestätigen ihr Kart.
 4. **Wer zuerst beigetreten ist**, bedient die übrigen Menüs: Rennart, Strecke und **Rennen starten**.
 
-Normalerweise fahren nur die beiden Personen. Auf der Streckenseite lassen sich bis zu 28 Computergegner hinzufügen. Der Bildschirm wird in eine obere und eine untere Hälfte geteilt.
+Normalerweise fahren nur die beiden Personen. Auf der Streckenseite lassen sich Computergegner hinzufügen. Der Bildschirm wird in eine obere und eine untere Hälfte geteilt.
 
 ## Tastenbelegung
 
@@ -157,7 +157,7 @@ Bleibt das Problem bestehen, beschreibe es unter [Issues](../../issues) und nenn
 - Markenlose Controller, die keine Tastennamen melden, werden erkannt.
 - Zwei Controller an einem gemeinsamen USB-Empfänger funktionieren als zwei Spieler.
 - Schlägt das Lesen eines gemeinsamen USB-Empfängers fehl, werden gedrückte Tasten losgelassen und die Verbindung automatisch erneuert (es erscheint „Gamepad connection renewed“).
-- Einzelrennen starten mit 5 zufälligen Gegnern, die gewählte Anzahl (bis 29) wird gespeichert. Rennen zu zweit starten ohne Gegner. Das normale Rennen ist immer vorausgewählt.
+- Einzelrennen starten mit 5 zufälligen Gegnern, die gewählte Anzahl wird gespeichert. Rennen zu zweit starten ohne Gegner. Das normale Rennen ist immer vorausgewählt.
 - Die Zahl der Runden und Gegner ändert sich direkt mit links/rechts.
 - Festgefahrene Karts werden automatisch gerettet: Versucht jemand zu fahren, aber das Kart bewegt sich etwa 2,5 Sekunden lang nicht oder kommt 12 Sekunden lang nicht auf die Straße zurück, setzt der Vogel es auf die Strecke. **Select** macht das sofort.
 - Eine vor dem Start gehaltene Gastaste gilt, sobald das Rennen beginnt; man muss sie nicht neu drücken.

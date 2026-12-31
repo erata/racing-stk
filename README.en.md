@@ -4,7 +4,7 @@
 
 A 3D kart racing game for Android TV and Google TV, played with game controllers. One person races against computer opponents, or two people play on the same TV in split screen. It needs no internet and has no ads or purchases.
 
-This is an **unofficial** Android TV build based on SuperTuxKart. The game itself is [SuperTuxKart 1.5](https://github.com/supertuxkart/stk-code/tree/1.5); this repository contains the changes for TVs and the build script.
+This is an **unofficial** Android TV build based on SuperTuxKart. The game itself is [SuperTuxKart](https://github.com/supertuxkart/stk-code/tree/1.5) (based on SuperTuxKart version 1.5; TV Racing has its own version numbers). This repository contains the changes for TVs and the build script.
 
 | Main menu | Single player | Two players |
 | --- | --- | --- |
@@ -57,7 +57,7 @@ If you refuse by mistake, you are asked once more. After that, go back to the me
 5. If you like, change **Number of laps** and **Number of AI karts** by pressing left/right.
 6. Move down and select **Start Race**.
 
-A new installation starts with 5 randomly chosen opponents. You can have up to 29, which makes 30 karts including yours. Your choice is remembered for later races.
+A new installation starts with 5 randomly chosen opponents. Your choice is remembered for later races.
 
 ## Two players
 
@@ -66,7 +66,7 @@ A new installation starts with 5 randomly chosen opponents. You can have up to 2
 3. Both players choose and confirm a kart.
 4. The **player who joined first** controls the remaining menus: race type, track and **Start Race**.
 
-Only the two players race by default. You can add up to 28 computer opponents on the track screen. The screen is split into top and bottom halves.
+Only the two players race by default. You can add computer opponents on the track screen. The screen is split into top and bottom halves.
 
 ## Controls
 
@@ -157,7 +157,7 @@ If the problem remains, describe it in [Issues](../../issues) with your TV and c
 - Unbranded controllers that do not report button names are recognized.
 - Two controllers sharing one USB receiver work as two players.
 - If reading a shared USB receiver fails, held buttons are released and the connection is renewed automatically (the screen shows "Gamepad connection renewed").
-- Single player races start with 5 random opponents and the chosen number (up to 29) is remembered. Two-player races start without opponents. The normal race is always preselected.
+- Single player races start with 5 random opponents and the chosen number is remembered. Two-player races start without opponents. The normal race is always preselected.
 - The number of laps and opponents changes directly when pressing left/right.
 - Stuck karts are rescued automatically: if a player tries to drive but the kart does not move for about 2.5 seconds, or cannot return to the road for 12 seconds, the bird puts it back on the track. **Select** does this at once.
 - An accelerate button held before the start takes effect when the race starts; there is no need to release and press it again.
